@@ -1885,12 +1885,26 @@ header.top{background:linear-gradient(90deg,#0B1A33 0%,rgba(11,26,51,.94) 34%,rg
 
 <nav class="tabs"><div class="wrap">
   <button class="on" data-p="p1">① 수학 실험실 <span id="tabLab"></span><span id="tabCat" hidden></span></button>
-  <span class="tabgrp">교사 연수</span>
-  <button data-p="p2">② 바이브 코딩 실습</button>
-  <button data-p="p3">③ 3시간 운영 흐름</button>
-  <button data-p="p4">④ 수업·평가 설계</button>
-  <button data-p="p5">⑤ 우리 연수 모음집</button>
+  <button data-p="p4">② 수업·평가 설계</button>
+  <span class="tabmore" role="button" tabindex="0" aria-expanded="false" onclick="tabMore(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();tabMore(this)}">⋯ 더 보기</span>
+  <button data-p="p2" class="tabhid" hidden>③ 바이브 코딩 실습</button>
+  <button data-p="p3" class="tabhid" hidden>④ 3시간 운영 흐름</button>
 </div></nav>
+<style>
+nav.tabs .tabmore{align-self:stretch;display:flex;align-items:center;padding:0 14px;font-size:13.5px;font-weight:600;color:var(--ink3);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;user-select:none}
+nav.tabs .tabmore:hover,nav.tabs .tabmore:focus-visible{color:var(--blue)}
+@media (max-width:760px){nav.tabs .tabmore{padding:0 10px;font-size:13px}}
+</style>
+<script>
+function tabMore(t){
+  var open=t.getAttribute('aria-expanded')!=='true';
+  t.setAttribute('aria-expanded',open?'true':'false');
+  t.textContent=open?'접기':'⋯ 더 보기';
+  var hid=document.querySelectorAll('nav.tabs .tabhid'), wasOn=false;
+  hid.forEach(function(b){ b.hidden=!open; if(b.classList.contains('on')) wasOn=true; });
+  if(!open && wasOn){ var first=document.querySelector('nav.tabs button[data-p="p1"]'); if(first) first.click(); }
+}
+</script>
 
 <!-- ================= PANE 1 ================= -->
 <section class="pane on" id="p1"><div class="wrap">
