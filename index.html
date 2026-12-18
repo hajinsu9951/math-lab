@@ -1262,6 +1262,11 @@ table.lb2tbl.calc td{text-align:center}
 .gtog{min-height:40px}
 .card .csub{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:var(--blue-s);color:var(--blue);font-size:11px;font-weight:800}
 .card .cdid{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:var(--amber-s);color:var(--amber);font-size:11px;font-weight:800}
+.card .clong{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:rgba(220,38,38,.12);color:#DC2626;font-size:11px;font-weight:800}
+.longv{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 12px;padding:9px 12px;border:1px solid #FECACA;border-left:4px solid #DC2626;border-radius:12px;background:#FEF2F2;color:#7F1D1D;text-decoration:none}
+.longv:hover{background:#FEE2E2}.longv:focus-visible{outline:3px solid #93C5FD;outline-offset:2px}
+.longvl{font-size:12px;font-weight:800;color:#DC2626}.longvt{font-size:14px}.longvg{margin-left:auto;font-size:12px;font-weight:700;text-decoration:underline}
+.wtl{font-style:normal;font-size:10px}
 .card:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .catwrap{margin-top:40px;border-top:1px solid var(--line);padding-top:8px}
 .catwrap>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;min-height:48px;font-size:17px;font-weight:800;color:var(--ink2)}
@@ -86134,6 +86139,1496 @@ window.GAME = (function(){
     }),
       };
     })(),
+    ...(() => {
+      /* 21묶음(LAB 298~313) 공용 도우미 — 20묶음 머리를 그대로 옮기고(이 묶음만의 닫힌 범위) ⑥ 적용 정답을 바꾸고 행렬 · 벡터 도우미를 더했다. 엔진의 integerBoss · whole · withMode · jo · joText · signed · range · gcd 를 그대로 쓴다. */
+      const point = (...coordinates) => `(${coordinates.map(signed).join(', ')})`;
+      const num = x => signed(String(Number(x.toFixed(6))));
+      const shuffle = (list, draw) => {
+        const result = list.slice();
+        for (let i = result.length - 1; i > 0; i--) {
+          const j = draw(0, i);
+          [result[i], result[j]] = [result[j], result[i]];
+        }
+        return result;
+      };
+      // draw 없이 부르면 보기 섞기를 미뤄 둔다(문항 목록을 캐시한 뒤 고른 문항만 섞기).
+      const choice = (question, options, draw) => draw ? withMode(question, 'choice', { options: shuffle(options, draw) })
+        : { ...question, later: { kind: 'choice', options } };
+      const plane = (question, lo = -6, hi = 6) => withMode(question, 'plane', { plane: { lo, hi } });
+      const line = (question, lo, hi, step = 1) => withMode(question, 'line', { line: { lo, hi, step } });
+      const fixed = (question, dp) => ({ ...question, dp });
+      const permutations = list => list.length <= 1 ? [list]
+        : list.flatMap((item, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [item, ...rest]));
+      // 화면 순서는 정답 순서만 빼고 모든 순열에서 고른다(첫 칸이 정답 첫 항목일 때도 있게).
+      const order = (question, correct, pick) => {
+        if(!pick) return { ...question, later: { kind: 'order', correct } };
+        const key = correct.join(' → ');
+        return withMode(question, 'order', { items: pick(permutations(correct).filter(p => p.join(' → ') !== key)) });
+      };
+      const finish = (question, pick, draw) => {
+        const { later, ...rest } = question;
+        if(!later) return rest;
+        return later.kind === 'choice' ? choice(rest, later.options, draw) : order(rest, later.correct, pick);
+      };
+      const visible = html => html.replace(/<(sup|sub)>\d+<\/\1>/g, '').replace(/<\/?(?:t[dhr]|table|caption|thead|tbody)\b[^>]*>/g, ' ').replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      // 정답 수가 문항 속 다른 수로 따로 서 있거나 ⑥ 적용 정답과 같은 후보는 뺀다(표에서 찾는 문항 lookup 은 표를 빼고 본다).
+      function usable(questions, applied) {
+        return questions.filter(({ q, a, mode, later, lookup }) => {
+          const text = visible(lookup ? q.replace(/<table\b[^>]*>[\s\S]*?<\/table>/g, ' ') : q);
+          if (typeof a === 'string') return mode === 'choice' || later?.kind === 'choice' || !text.includes(a);
+          if (!Number.isFinite(a) || a === applied || Object.is(a, -0)) return false;
+          const tokens = text.match(/[−+-]?\d+(?:\.\d+)?/gu) ?? [];
+          return tokens.every(token => {
+            const given = Number(token.replace('−', '-'));
+            return given !== a && !(a >= 0 && Math.abs(given) === a);
+          });
+        });
+      }
+      // 후보 문항 목록은 LAB/순번마다 한 번만 만들어 걸러 두고, 고른 문항만 보기 섞기 · 순서 배치를 한다.
+      const cache = new Map();
+      // ⑥ 적용 정답(LAB 마다) — 숫자 정답이 이 값과 같으면 후보에서 뺀다.
+      const APPLIED = { 298: 1, 299: 3, 300: 0, 301: 0.9, 302: 3.618, 303: 1.618, 304: 144, 305: 3, 306: 2, 307: 0, 308: 1, 309: 1.5, 310: 1, 311: 40, 312: 1, 313: 0 };
+      function from(pick, draw, key, build, applied = APPLIED[key.split('/')[0]]) {
+        if(!cache.has(key)) cache.set(key, usable(build(), applied));
+        if(!cache.get(key).length) throw new Error('빈 후보 ' + key);
+        return finish(pick(cache.get(key)), pick, draw);
+      }
+      const table = (caption, head, rows) => `<table><caption>${caption}</caption><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => i ? `<td>${cell}</td>` : `<th scope="row">${cell}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
+      const fmt = (x, dp) => signed(x.toFixed(dp));
+      const round = (x, dp) => Number(x.toFixed(dp)) || 0;
+      const sum = list => list.reduce((s, x) => s + x, 0);
+      // 문항 목록이 늘 같게 만들어지도록 씨앗이 정해진 난수(엔진의 Math.random 과 따로)를 쓴다.
+      const seeded = seed => {
+        let s = seed >>> 0;
+        return (lo, hi) => {
+          s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+          return lo + Math.floor((s / 4294967296) * (hi - lo + 1));
+        };
+      };
+      const decimals = x => {
+        const t = String(Number(x.toFixed(6)));
+        return t.includes('.') ? t.split('.')[1].length : 0;
+      };
+      // 정답의 소수 자릿수에 맞춰 dp 를 정한다(정수면 0).
+      const auto = question => { const a = Number(question.a.toFixed(6)) || 0; return fixed({ ...question, a }, decimals(a)); };
+      // 소수 정답을 n자리로 고정(0.3 · 0.30 모두 정답 — 엔진이 반올림 범위로 채점).
+      const dec = (question, dp) => fixed({ ...question, a: round(question.a, dp) }, dp);
+      // 세 판정 · 네 판정 문항: 판정을 먼저 고르고, 그 판정이 나오는 후보만 모은다.
+      const verdictKey = (key, verdicts, verdict) => `${key}/${verdicts.indexOf(verdict)}`;
+      const ord = ['가', '나', '다', '라'];
+      const nice = x => Number(x.toFixed(9));
+      // 보기 수끼리 덧셈 · 뺄셈 관계(4 = 40 − 36)가 없는지
+      const noArith = values => {
+        const v = values.map(nice);
+        for(let i = 0; i < v.length; i++) for(let j = 0; j < v.length; j++) for(let k = 0; k < v.length; k++){
+          if(i === j || j === k || i === k) continue;
+          if(Math.abs(v[k] - (v[i] + v[j])) < 1e-9 || Math.abs(v[k] - Math.abs(v[i] - v[j])) < 1e-9) return false;
+        }
+        return true;
+      };
+      // 정답보다 작은 보기와 큰 보기가 모두 있는지
+      const spread = (ans, wrongs) => wrongs.some(w => w < ans) && wrongs.some(w => w > ans);
+      // 이름 목록을 값 순서로(desc 면 큰 것부터)
+      const rankBy = (names, values, desc = true) => names.slice().sort((p, q) => desc
+        ? values[names.indexOf(q)] - values[names.indexOf(p)] : values[names.indexOf(p)] - values[names.indexOf(q)]);
+      const nth = ['', '첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째', '아홉째', '열째'];
+      for(const w of ['열한째', '열두째', '열셋째', '열넷째', '열다섯째']) nth.push(w);
+      const par = n => n < 0 ? `(${signed(n)})` : String(n);
+      // 조건을 만족하는 값들 가운데서 씨앗 난수로 n개 고르기(중복 없이)
+      const sample = (list, n, R) => shuffle(list, R).slice(0, n);
+      // ── 21묶음 행렬 · 벡터 도우미 ──
+      // 행렬은 [a b ; c d] 꼴(LAB 화면과 같은 표기)
+      const mat = (a, b, c, d) => `[${signed(a)} ${signed(b)} ; ${signed(c)} ${signed(d)}]`;
+      // 일차식: lin([2, −1, 3], ['x', 'y', '']) → «2x − y + 3» (계수 1 · −1 은 숫자 생략, 0 항은 뺌)
+      const lin = (cs, vs) => {
+        let s = '';
+        cs.forEach((c, i) => {
+          if(!c) return;
+          const t = (Math.abs(c) === 1 && vs[i] ? '' : Math.abs(c)) + vs[i];
+          s += s ? (c < 0 ? ' − ' : ' + ') + t : (c < 0 ? '−' : '') + t;
+        });
+        return s || '0';
+      };
+      const eqn = (cs, vs, r) => `${lin(cs, vs)} = ${signed(r)}`;
+      const lineText = (m, b) => lin([m, b], ['x', '']);
+      const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0);
+      // 원점을 지나는 직선의 방향을 가장 작은 정수 벡터로(x 가 양수, x = 0 이면 y 가 양수)
+      const prim = (x, y) => {
+        const g = gcd(Math.abs(x), Math.abs(y)) || 1;
+        let p = [x / g, y / g];
+        if(p[0] < 0 || (p[0] === 0 && p[1] < 0)) p = [-p[0], -p[1]];
+        return p.map(v => v || 0);
+      };
+      const parN = x => x < 0 ? `(${num(x)})` : num(x);
+      // 분수는 «4분의 3» 꼴(정수면 정수)
+      const frac = (p, q) => {
+        if(q < 0){ p = -p; q = -q; }
+        const g = gcd(Math.abs(p), q) || 1;
+        p /= g; q /= g;
+        return q === 1 ? signed(p) : `${p < 0 ? '−' : ''}${q}분의 ${Math.abs(p)}`;
+      };
+      // 특성방정식 λ² − tλ + D
+      const charPoly = (t, D) => lin([1, -t, D], ['λ²', 'λ', '']);
+      const lamFactor = r => r ? `(λ ${r > 0 ? '−' : '+'} ${Math.abs(r)})` : 'λ';
+      const parallel = (u, v) => u[0] * v[1] - u[1] * v[0] === 0;
+      const circled = '①②③④⑤⑥⑦⑧';
+
+      return {
+    298: integerBoss({
+      name: '한 석 늘리면 한 석 뺏기는 의사당', rounds: 5, sec: 360,
+      story: '나라면 의석을 한 석 늘렸을 때 우리 지역 의석이 오히려 줄어든다는 말을 믿을까요? 의석 배분 위원이 된 여러분이 세 지역에 인구에 맞게 의석을 나누며, 공평해 보이는 방법에서 이 이상한 일이 왜 생기는지 직접 밝혀 보세요.',
+      card: '최대잉여식(해밀턴 방식) · 지역의 정확한 몫 = 전체 의석 × 지역 인구 ÷ 전체 인구예요. 먼저 몫의 정수 부분만큼 의석을 주고, 남은 의석은 몫의 소수 부분이 큰 지역부터 하나씩 줘요. 전체 의석을 늘리면 몫은 모두 같은 비율로 커지지만 소수 부분의 크기 순서가 바뀔 수 있어서, 어떤 지역은 의석이 오히려 줄기도 해요(앨라배마 역설). 나눗셈식(동트 방식)은 지역 인구를 1, 2, 3, …으로 나눈 값을 모두 모아 큰 것부터 의석 수만큼 고르고, 고른 값이 나온 지역에 한 석씩 줘요.',
+      note: '몫의 소수 부분이 큰 차례는 차례대로 누르고, 배분 결과와 변화는 보기를 눌러요. 정확한 몫은 나누어떨어지는 자리까지 소수로, 의석은 정수로 적어요.',
+      theme: { icon: '🥧', accent: '#FDBA74', tint: '#431407' },
+      make(k, pick, draw){
+        const NAMES = ['가', '나', '다'];
+        const popsOf = R => {
+          const T = [40, 50, 80, 100, 125, 200, 250][R(0, 6)];
+          const p1 = R(8, Math.min(120, T - 16)), p2 = R(8, Math.max(8, Math.min(120, T - p1 - 8))), p3 = T - p1 - p2;
+          return [p1, p2, p3];
+        };
+        const okPops = P => P[2] >= 8 && new Set(P).size === 3;
+        const exact = (P, S) => P.every(p => (S * p * 1000) % sum(P) === 0);
+        const ham = (P, S) => {
+          const T = sum(P), seats = P.map(p => Math.floor(S * p / T)), rem = P.map(p => (S * p) % T);
+          const left = S - sum(seats), idx = [0, 1, 2].sort((i, j) => rem[j] - rem[i]);
+          for(let i = 0; i < left; i++) seats[idx[i]]++;
+          return { seats, rem, left, base: P.map(p => Math.floor(S * p / T)) };
+        };
+        const quotas = (P, S) => NAMES.map((m, i) => `${m} ${num(S * P[i] / sum(P))}석`).join(', ');
+        const popText = P => `가 지역 ${P[0]}만 명, 나 지역 ${P[1]}만 명, 다 지역 ${P[2]}만 명`;
+        const seatText = s => NAMES.map((m, i) => `${m} ${s[i]}석`).join(' · ');
+        if(k === 0){
+          return from(pick, draw, '298/0', () => { const list = [], R = seeded(2980);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const P = popsOf(R); if(!okPops(P)) continue;
+            const T = sum(P), S = R(7, 15), i = R(0, 2), q = S * P[i] / T;
+            if((S * P[i] * 100) % T || Number.isInteger(q)) continue;
+            list.push(auto(whole(`의석 배분 위원이 먼저 숫자부터 살펴봐요. 인구가 ${popText(P)}인 세 지역에 의석 ${S}석을 인구에 맞게 나누려 해요. ${NAMES[i]} 지역의 정확한 몫(전체 의석 × 지역 인구 ÷ 전체 인구)은 몇 석인가요?`,
+              q, `전체 인구는 ${P.join(' + ')} = ${T}만 명이에요. ${NAMES[i]} 지역의 몫은 ${S} × ${P[i]} ÷ ${T} = ${num(q)}석이에요. 더 해 볼 질문: 세 지역의 몫을 모두 더하면 왜 꼭 전체 의석 수가 될까요?`,
+              '전체 인구 가운데 이 지역이 차지하는 비율은 얼마일까요? 그 비율만큼 의석을 받는다면요?', '석')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '298/1', () => { const list = [], R = seeded(2981);
+          for(let t = 0; t < 20000 && list.length < 240; t++){
+            const P = popsOf(R), S = R(7, 15); if(!okPops(P) || !exact(P, S)) continue;
+            const T = sum(P), rem = P.map(p => (S * p) % T);
+            if(new Set(rem).size < 3 || rem.includes(0)) continue;
+            const ranked = rankBy(NAMES, rem);
+            if(ranked.join() === rankBy(NAMES, P).join() || ranked.join() === rankBy(NAMES, P, false).join()) continue;
+            const ans = ranked.join(' → ');
+            list.push(order(whole(`의석 배분 위원이 앞 문항의 방법으로 세 지역의 몫을 모두 따져 봐요. 인구가 ${popText(P)}이고 전체 의석이 ${S}석이에요. 몫의 정수 부분만큼 먼저 주고, 남은 의석은 소수 부분이 큰 지역부터 하나씩 줘요. 세 지역을 몫의 소수 부분이 큰 지역부터 예상해 차례대로 누르세요.`,
+              ans, `정확한 몫은 ${quotas(P, S)}이라 소수 부분은 ${NAMES.map((m, i) => `${m} ${num(rem[i] / T)}`).join(', ')}만큼 남아요. 소수 부분이 큰 차례는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 인구는 더 많은데 소수 부분은 더 작은 지역을 이 세 지역에서 하나 찾아보세요.`,
+              '정수 부분만큼은 이미 나눠 줬다면, 지역마다 남은 조각은 얼마일까요?'), ranked));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '298/2', () => { const list = [], R = seeded(2982);
+          for(let t = 0; t < 20000 && list.length < 240; t++){
+            const P = popsOf(R), S = R(7, 15); if(!okPops(P) || !exact(P, S)) continue;
+            const T = sum(P), H = ham(P, S); if(!H.left || new Set(H.rem).size < 3) continue;
+            const give = order => { const s = H.base.slice(); for(let i = 0; i < H.left; i++) s[order[i]]++; return s; };
+            const byPopDesc = [0, 1, 2].sort((i, j) => P[j] - P[i]), byPopAsc = byPopDesc.slice().reverse();
+            const byRemAsc = [0, 1, 2].sort((i, j) => H.rem[i] - H.rem[j]), top = [0, 1, 2].sort((i, j) => H.rem[j] - H.rem[i])[0];
+            const pool = [give(byPopDesc), give(byPopAsc), give(byRemAsc)];
+            if(seatText(pool[0]) === seatText(H.seats)) continue;
+            if(H.left >= 2){ const s = H.base.slice(); s[top] += H.left; pool.push(s); }
+            const wrong = [...new Set(pool.map(seatText))].filter(x => x !== seatText(H.seats));
+            if(wrong.length < 3) continue;
+            const ans = seatText(H.seats);
+            list.push(choice(whole(`의석 배분 위원이 이제 실제로 나눠 확인해요. 인구가 ${popText(P)}이고 전체 의석이 ${S}석일 때, 최대잉여식으로 나눈 결과를 고르세요.`,
+              ans, `정확한 몫은 ${quotas(P, S)}이라 정수 부분만 주면 ${seatText(H.base)}이고 남은 ${H.left}석은 소수 부분이 큰 지역부터 줘요. 그래서 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 남은 의석을 인구가 많은 지역부터 주면 결과가 왜 달라질까요?`,
+              '정수 부분만 먼저 나눠 주면 몇 석이 남을까요? 그 남은 의석은 누구 몫일까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          const verdicts = ['늘어난다', '그대로다', '줄어든다'];
+          const verdict = pick(verdicts);
+          return from(pick, draw, verdictKey('298/3', verdicts, verdict), () => { const list = [], R = seeded(2983 + verdicts.indexOf(verdict)), v = verdicts.indexOf(verdict);
+          for(let t = 0; t < 80000 && list.length < 160; t++){
+            const P = popsOf(R), S = R(7, 14); if(!okPops(P) || !exact(P, S) || !exact(P, S + 1)) continue;
+            const A = ham(P, S), B = ham(P, S + 1);
+            if(new Set(A.rem).size < 3 || new Set(B.rem).size < 3) continue;
+            const fits = [0, 1, 2].filter(i => Math.sign(A.seats[i] - B.seats[i]) === [-1, 0, 1][v]);
+            if(!fits.length) continue;
+            const i = fits[R(0, fits.length - 1)];
+            list.push(choice(whole(`의석 배분 위원이 규칙을 찾으려 의석을 한 석 늘려 봐요. 인구가 ${popText(P)}이고 최대잉여식으로 나눠요. 전체 의석을 ${S}석에서 ${S + 1}석으로 늘리면 ${NAMES[i]} 지역의 의석은 어떻게 될지 고르세요.`,
+              verdict, `${S}석이면 몫이 ${quotas(P, S)}이라 ${seatText(A.seats)}이에요. ${S + 1}석이면 몫이 ${quotas(P, S + 1)}이라 ${seatText(B.seats)}이 되어, ${NAMES[i]} 지역 의석은 «${verdict}»${joText(verdict, '이/가')} 맞아요. 더 해 볼 질문: ${v === 2 ? '몫은 모두 커졌는데 소수 부분의 순서는 왜 바뀌었을까요?' : '의석을 한 석 더 늘리면 이 지역 의석은 어떻게 될까요?'}`,
+              '의석이 한 석 늘면 지역마다 몫과 소수 부분은 각각 어떻게 바뀔까요?'), verdicts));
+          }
+          return list; });
+        }
+        const dhondt = P => S => {
+          const seats = [0, 0, 0];
+          for(let s = 0; s < S; s++){
+            let best = 0;
+            for(let i = 1; i < 3; i++) if(P[i] * (seats[best] + 1) > P[best] * (seats[i] + 1)) best = i;
+            seats[best]++;
+          }
+          return seats;
+        };
+        return from(pick, draw, '298/4', () => { const list = [], R = seeded(2984);
+        for(let t = 0; t < 30000 && list.length < 240; t++){
+          const P = popsOf(R), S = R(7, 9); if(!okPops(P)) continue;
+          const T = sum(P), d = dhondt(P)(S), h = ham(P, S).seats;
+          if(new Set(P.map(p => (S * p) % T)).size < 3) continue;
+          // 경계 겨루기가 없게: 고른 값 가운데 가장 작은 것 > 고르지 못한 값 가운데 가장 큰 것
+          const chosen = [0, 1, 2].filter(i => d[i] > 0), j = chosen.reduce((m, i) => P[i] * d[m] < P[m] * d[i] ? i : m, chosen[0]);
+          const next = [0, 1, 2].reduce((m, i) => P[i] * (d[m] + 1) > P[m] * (d[i] + 1) ? i : m, 0);
+          if(!(P[j] * (d[next] + 1) > P[next] * d[j])) continue;
+          const diff = [0, 1, 2].filter(i => d[i] !== h[i]);
+          if(!diff.length) continue;
+          const i = diff[R(0, diff.length - 1)];
+          list.push(whole(`의석 배분 위원이 마지막 실험을 해요. 인구가 ${popText(P)}이고 의석이 ${S}석이에요. 만약 소수 부분 대신 나눗셈식(동트 방식)으로 나눈다면 ${NAMES[i]} 지역은 몇 석을 받을까요?`,
+            d[i], `인구를 자연수로 차례로 나눈 값을 큰 것부터 ${S}개 고르면 마지막으로 뽑히는 값은 ${P[j]} ÷ ${d[j]}이고, 가 ${d[0]}개 · 나 ${d[1]}개 · 다 ${d[2]}개가 뽑혀요. 그래서 ${NAMES[i]} 지역은 ${d[i]}석이고, 최대잉여식으로 나눈 ${h[i]}석과 달라요. 더 해 볼 질문: 동트 방식은 인구가 많은 지역과 적은 지역 가운데 어느 쪽에 유리할까요?`,
+            '지역마다 인구를 1, 2, 3으로 나눈 값을 적어 두면 어떤 값들이 먼저 뽑힐까요?', '석'));
+        }
+        return list; });
+      }
+    }),
+    299: integerBoss({
+      name: '봉우리가 밀려난 암호 편지함', rounds: 5, sec: 300,
+      story: '나라면 열쇠를 모르는 암호 편지를 풀 수 있을까요? 암호 해독반이 된 여러분이 글자를 몇 칸씩 밀어 쓴 시저 암호를, 글자가 나오는 횟수 하나로 열어 보세요.',
+      card: '시저 암호 · 알파벳 26글자를 모두 k칸씩 뒤로 밀어 써요(z 다음은 다시 a). 글자 번호를 a = 0, b = 1, …, z = 25로 매기면 암호 글자 = (평문 글자 + k)를 26으로 나눈 나머지이고, 거꾸로 평문 글자 = (암호 글자 − k)를 26으로 나눈 나머지예요(음수면 26을 더해요). 영어 글에서 가장 잦은 글자는 e(4번)라서, 긴 암호문에서 가장 잦은 글자가 e가 밀린 자리이고 k = (그 글자 번호 − 4)를 26으로 나눈 나머지예요. k칸 밀어 쓴 글을 다시 m칸 밀면 (k + m)칸 민 것과 같아요. 자리마다 미는 칸이 다른 열쇠(비즈네르 암호)는 같은 칸을 민 글자끼리 묶어 세면 묶음마다 시저 암호가 돼요.',
+      note: '글자 번호는 수직선에, 두 열쇠는 좌표평면에 찍고, 원래 글자는 보기를 눌러요. 나머지는 칸 수(정수)로 적어요.',
+      theme: { icon: '🗝️', accent: '#A5B4FC', tint: '#1E1B4B' },
+      make(k, pick, draw){
+        const AB = 'abcdefghijklmnopqrstuvwxyz', L = i => AB[((i % 26) + 26) % 26];
+        const lj = (c, pair) => { const [p, q] = pair.split('/'); return pair === '으로/로' ? ('mn'.includes(c) ? p : q) : ('lmnr'.includes(c) ? p : q); };
+        const back = (c, key) => c >= key ? `${c} − ${key} = ${c - key}` : `${c} − ${key} + 26 = ${c - key + 26}`;
+        if(k === 0){
+          return from(pick, draw, '299/0', () => range(5, 25).map(n => { const X = L(n), key = n - 4;
+            return whole(`암호 해독반이 먼저 시저 암호문을 관찰해요. 긴 암호문의 글자를 세어 보니 가장 잦은 글자가 «${X}»${lj(X, '이에요/예요')}. 영어에서 가장 잦은 글자가 e라면, 열쇠 k는 몇 칸인가요?`,
+              key, `a를 0번으로 매기면 e는 4번, «${X}»${lj(X, '은/는')} ${n}번이에요. 그래서 k = ${n} − 4 = ${key}칸이에요. 더 해 볼 질문: 가장 잦은 글자가 b처럼 e보다 앞에 있으면 k를 어떻게 구할까요?`,
+              'e에서 몇 칸을 밀면 이 글자가 될까요? 손가락으로 알파벳을 짚어 가면요?', '칸'); }));
+        }
+        if(k === 1){
+          return from(pick, draw, '299/1', () => { const list = [];
+          for(const key of range(4, 22)) for(let c = 0; c < 26; c++){
+            if((c * 7 + key) % 3) continue;
+            const p = (c - key + 26) % 26;
+            list.push(line(whole(`암호 해독반이 앞에서처럼 찾은 열쇠로 글자를 되돌려 봐요. 열쇠가 ${key}칸인 시저 암호문의 글자 «${L(c)}»${lj(L(c), '은/는')} 원래 몇 번 글자였을지 예상해 수직선에 찍으세요. 글자 번호는 a를 0번으로 해서 z가 25번이에요.`,
+              p, `«${L(c)}»${lj(L(c), '은/는')} ${c}번이에요. 거꾸로 ${key}칸 되돌리면 ${back(c, key)}번, 곧 «${L(p)}»${lj(L(p), '이에요/예요')}. 더 해 볼 질문: 열쇠가 ${key + 1}칸이라면 «${L(c)}»${lj(L(c), '은/는')} 몇 번 글자에서 왔을까요?`,
+              '뒤로 되돌리다가 a보다 앞으로 가면 어디로 이어질까요?'), 0, 25));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '299/2', () => { const list = [], R = seeded(2992);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const key = R(2, 21); if(key === 3) continue;
+            const x = 4 + key, X = L(x), others = sample(range(0, 25).filter(i => i !== x), 3, R), Y = others[0];
+            const counts = [R(70, 95), R(40, 55), R(30, 39), R(18, 29)];
+            const c = R(0, 25), p = (c - key + 26) % 26, ans = L(p);
+            const pool = [L(c + key), L(c - (Y - 4)), L(c - key - 1), L(c - key + 1)].filter(w => w !== ans);
+            const wrong = [...new Set(pool)];
+            if(wrong.length < 3) continue;
+            const rows = [[X, counts[0]], ...others.map((o, i) => [L(o), counts[i + 1]])].sort((m, n) => m[0] < n[0] ? -1 : 1);
+            const tb = table('암호문에서 많이 나온 글자 넷', ['글자', '나온 횟수'], rows.map(([g, n]) => [g, `${n}번`]));
+            list.push(choice(whole(`암호 해독반이 긴 시저 암호문에서 많이 나온 글자 넷을 세어 표로 만들었어요. 이 표로 열쇠를 찾아, 암호문 속 글자 «${L(c)}»의 원래 글자를 고르세요.${tb}`,
+              ans, `가장 많이 나온 «${X}»(${x}번)${lj(X, '이/가')} e(4번)가 밀린 자리라 k = ${x} − 4 = ${key}칸이에요. «${L(c)}»(${c}번)${lj(L(c), '을/를')} ${key}칸 되돌리면 ${back(c, key)}번, 곧 «${ans}»${lj(ans, '이에요/예요')}. 더 해 볼 질문: 글이 아주 짧으면 이 방법이 왜 틀릴 수 있을까요?`,
+              '표에서 어느 글자가 e였을까요? 그 글자로 열쇠를 정하면 되돌리는 방향은 어느 쪽일까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '299/3', () => { const list = [];
+          for(const k1 of range(1, 10)) for(const k2 of range(1, 10)){
+            if(k1 === k2) continue;
+            const ans = point(k1, k2);
+            list.push(plane(whole(`암호 해독반이 열쇠가 두 글자인 암호문을 만났어요. 홀수째 글자는 모두 k₁칸, 짝수째 글자는 모두 k₂칸 밀어 썼대요. 홀수째 글자만 세면 가장 잦은 글자가 «${L(4 + k1)}», 짝수째 글자만 세면 «${L(4 + k2)}»${lj(L(4 + k2), '이에요/예요')}. 앞에서 찾은 규칙을 묶음마다 써서 (k₁, k₂)를 좌표평면에 찍으세요.`,
+              ans, `두 묶음은 각각 시저 암호라 묶음마다 가장 잦은 글자가 e가 밀린 자리예요. k₁ = ${4 + k1} − 4 = ${k1}, k₂ = ${4 + k2} − 4 = ${k2}${jo(k2, '이라서/라서')} 점은 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 열쇠가 세 글자라면 글자를 어떻게 나눠 세어야 할까요?`,
+              '홀수째 글자끼리만 모으면 그 묶음은 어떤 암호가 될까요?'), 0, 10));
+          }
+          return list; });
+        }
+        return from(pick, draw, '299/4', () => { const list = [], R = seeded(2994);
+        for(let t = 0; t < 5000 && list.length < 240; t++){
+          const a = R(5, 20), n = R(0, 25), total = (n - 4 + 26) % 26, b = (total - a + 26) % 26;
+          if(!b || b === 1 || b === 3 || b === a || !(n < 4 || total < a)) continue;
+          const tExpr = n >= 4 ? `${n} − 4 = ${total}` : `${n} − 4 + 26 = ${total}`;
+          const bExpr = total >= a ? `${total} − ${a} = ${b}` : `${total} − ${a} + 26 = ${b}`;
+          list.push(whole(`암호 해독반이 마지막 실험을 해요. 누군가 이미 ${a}칸 밀어 쓴 암호문을 한 번 더 밀어 썼고, 그 암호문에서 가장 잦은 글자는 «${L(n)}»${lj(L(n), '이에요/예요')}. 만약 첫 번째 열쇠가 ${a}칸이라는 것만 안다면, 두 번째로 민 칸 수는 몇 칸일까요? 한 번에 미는 칸 수는 1칸부터 25칸까지예요.`,
+            b, `둘째로 민 칸 수를 □라 하면 두 번 민 것은 한 번에 (${a} + □)칸 민 것과 같고, e(4번)가 «${L(n)}»(${n}번)${lj(L(n), '이/가')} 되었으니 모두 ${tExpr}칸 밀렸어요. 그래서 □ = ${bExpr}칸이에요. 더 해 볼 질문: 가장 잦은 글자는 그대로인데 첫 번째 열쇠가 ${a + 1}칸이었다면, 두 번째 열쇠는 몇 칸이 될지 예상해 보세요.`,
+            '두 번 민 결과를 한 번 민 것으로 보면 모두 몇 칸일까요? 그중 첫 번째 열쇠를 빼면요?', '칸'));
+        }
+        return list; });
+      }
+    }),
+    300: integerBoss({
+      name: '풀기 전에 답을 아는 두 직선 심판대', rounds: 5, sec: 300,
+      story: '나라면 연립방정식을 끝까지 풀어 보지 않고도 해가 있는지 알 수 있을까요? 연립방정식 심판이 된 여러분이 계수 네 개만 보고 해가 하나인지, 없는지, 무수히 많은지 먼저 가려 보세요.',
+      card: '해의 개수와 ad − bc · 연립방정식 ax + by = p, cx + dy = q에서 계수로 ad − bc를 계산해요. ad − bc ≠ 0이면 역행렬이 있어 해가 하나이고, x = (dp − bq) ÷ (ad − bc), y = (aq − cp) ÷ (ad − bc)예요. ad − bc = 0이면 역행렬이 없고 두 직선이 나란해서, 한 식이 다른 식의 몇 배인지를 상수항까지 견줘 같으면 해가 무수히 많고(같은 직선), 상수항만 어긋나면 해가 없어요(만나지 않음).',
+      note: '해의 개수는 보기를 누르고, 해는 좌표평면에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🔀', accent: '#86EFAC', tint: '#052E16' },
+      make(k, pick, draw){
+        const sys = (a, b, p, c, d, q) => `${eqn([a, b], ['x', 'y'], p)}, ${eqn([c, d], ['x', 'y'], q)}`;
+        const detText = (a, b, c, d) => `${par(a)} × ${par(d)} − ${par(b)} × ${par(c)} = ${signed(a * d)} − ${par(b * c)} = ${signed(a * d - b * c)}`;
+        if(k === 0){
+          return from(pick, draw, '300/0', () => { const list = [], R = seeded(3000);
+          for(let t = 0; t < 3000 && list.length < 240; t++){
+            const a = R(-6, 9), b = R(-6, 9), c = R(-6, 9), d = R(-6, 9), p = R(-12, 15), q = R(-12, 15), D = a * d - b * c;
+            if(!a || !b || !c || !d || !D) continue;
+            list.push(whole(`연립방정식 심판이 풀기 전에 계수부터 살펴봐요. 연립방정식 ${sys(a, b, p, c, d, q)}에서 x, y의 계수를 차례로 a, b(첫째 식), c, d(둘째 식)라 할 때 ad − bc는 얼마인가요?`,
+              D, `ad − bc = ${detText(a, b, c, d)}${jo(D, '이에요/예요')}. 0이 아니라서 두 직선은 한 점에서 만나고 해가 하나예요. 더 해 볼 질문: d만 바꿔서 ad − bc를 0으로 만들려면 d를 얼마로 해야 할까요?`,
+              '두 식의 계수 네 개는 각각 a, b, c, d 가운데 어느 자리일까요? 자리를 정하고 나면 무엇이 남을까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['해가 하나다', '해가 없다', '해가 무수히 많다'];
+          const verdict = pick(verdicts);
+          return from(pick, draw, verdictKey('300/1', verdicts, verdict), () => { const list = [], R = seeded(3001 + verdicts.indexOf(verdict)), v = verdicts.indexOf(verdict);
+          for(let t = 0; t < 6000 && list.length < 200; t++){
+            const u = R(-5, 6), w = R(-5, 6), r1 = [1, 2, 3, -1, -2][R(0, 4)], r2 = [1, 2, 3, 4, -1, -2, -3][R(0, 6)], s = R(-6, 7);
+            if(!u || !w || gcd(Math.abs(u), Math.abs(w)) !== 1 || r1 === r2 || !s) continue;
+            let a = r1 * u, b = r1 * w, c = r2 * u, d = r2 * w, p = r1 * s, q = r2 * s;
+            if(v === 0){ d += [1, -1, 2][R(0, 2)]; if(!d) continue; }
+            if(v === 1){ q += [1, -1, 2, -2, 3][R(0, 4)]; }
+            const D = a * d - b * c;
+            if((v === 0) !== (D !== 0) || Math.abs(q) > 30) continue;
+            const same = p * r2 === q * r1;
+            const reason = v === 0 ? `0이 아니라서 두 직선은 한 점에서 만나니 «${verdict}»${joText(verdict, '이/가')} 맞아요.`
+              : `0이라서 두 직선이 나란하고, 첫째 식에 ${signed(r2)}${jo(r2, '을/를')}, 둘째 식에 ${signed(r1)}${jo(r1, '을/를')} 곱하면 x, y 계수가 같아지는데 상수항은 ${signed(p * r2)}, ${signed(q * r1)}${jo(q * r1, '으로/로')} ${same ? '같아요' : '달라요'}. 그래서 «${verdict}»${joText(verdict, '이/가')} 맞아요.`;
+            list.push(choice(whole(`연립방정식 심판이 풀기 전에 예상해요. 연립방정식 ${sys(a, b, p, c, d, q)}의 해는 어떻게 될지 고르세요.`,
+              verdict, `ad − bc = ${detText(a, b, c, d)}${jo(D, '이에요/예요')}. ${reason.replace('. 그래서', ', 그래서')} 더 해 볼 질문: 둘째 식의 상수항을 1 늘리면 세 판정 가운데 어느 것이 될지 먼저 예상한 뒤 따져 보세요.`,
+              '두 직선이 만나는지는 무엇으로 먼저 알 수 있을까요? 나란하다면 그다음엔 무엇을 견줘야 할까요?'), verdicts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '300/2', () => { const list = [], R = seeded(3002);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const a = R(-5, 6), b = R(-5, 6), c = R(-5, 6), d = R(-5, 6), x = R(-5, 5), y = R(-5, 5), D = a * d - b * c;
+            if(!a || !b || !c || !d || !D || Math.abs(D) > 30 || !x || !y || x === y) continue;
+            const p = a * x + b * y, q = c * x + d * y, ans = point(x, y);
+            list.push(plane(whole(`연립방정식 심판이 ad − bc가 0이 아닌 새 연립방정식으로 해를 확인해요. 연립방정식 ${sys(a, b, p, c, d, q)}의 해를 점 (x, y)로 좌표평면에 찍으세요.`,
+              ans, `ad − bc = ${detText(a, b, c, d)}${jo(D, '이에요/예요')}. x = (dp − bq) ÷ (ad − bc) = (${par(d)} × ${par(p)} − ${par(b)} × ${par(q)}) ÷ ${par(D)} = ${signed(x)}, y = (aq − cp) ÷ (ad − bc) = (${par(a)} × ${par(q)} − ${par(c)} × ${par(p)}) ÷ ${par(D)} = ${signed(y)}${jo(y, '이라서/라서')} 해는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 첫째 식의 상수항이 1 커지면 x는 얼마만큼 바뀔까요?`,
+              'ad − bc가 0이 아니라는 건 두 직선이 어떻게 만난다는 뜻일까요? 한 미지수를 없애려면 두 식에 무엇을 곱해야 할까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '300/3', () => { const list = [], R = seeded(3003);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const k0 = R(2, 9), k1 = R(-9, -1), s = -(k0 + k1), bc = -k0 * k1;
+            if(!s) continue;
+            const divs = range(2, 12).filter(b => bc % b === 0 && bc / b <= 12 && bc / b >= 2);
+            if(!divs.length) continue;
+            const b = divs[R(0, divs.length - 1)], c = bc / b, p = R(-9, 12), q = R(-9, 12);
+            if(!p || !q) continue;
+            const kk = `(k ${s > 0 ? '+' : '−'} ${Math.abs(s)})`;
+            list.push(whole(`연립방정식 심판이 규칙을 거꾸로 써 봐요. 연립방정식 kx + ${b}y = ${signed(p)}, ${c}x + ${kk}y = ${signed(q)}${jo(q, '이/가')} 해를 하나만 갖지 않게 하는 양수 k는 얼마인가요?`,
+              k0, `ad − bc = k${kk} − ${b} × ${c} = ${charPoly(-s, -bc).replace(/λ/g, 'k')} = 0이어야 해요. ${lamFactor(k0).replace(/λ/g, 'k')}${lamFactor(k1).replace(/λ/g, 'k')} = 0이라 k = ${k0} 또는 k = ${signed(k1)}이고, 양수는 ${k0}${jo(k0, '이에요/예요')}. 더 해 볼 질문: 이 k에서 해가 없는지 무수히 많은지는 무엇으로 가릴까요?`,
+              '해가 하나가 아닐 때 계수 네 개 사이에는 어떤 일이 생길까요? 그 일을 k가 든 식으로 나타낼 수 있을까요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '300/4', () => { const list = [];
+        for(const a of range(1, 12)) for(const b of range(1, 12)){
+          const kk = Math.sqrt(a * b);
+          if(a === b || !Number.isInteger(kk)) continue;
+          for(const p of range(-9, 12)){
+            if(!p || (p * kk) % a) continue;
+            const m = p * kk / a;
+            list.push(whole(`연립방정식 심판이 마지막 실험을 해요. 만약 해가 무수히 많아지게 만들고 싶다면? 연립방정식 ${a === 1 ? '' : a}x + ky = ${signed(p)}, kx + ${b === 1 ? '' : b}y = m에서 k는 양수예요. 해가 무수히 많으려면 m은 얼마여야 하나요?`,
+              m, `ad − bc = ${a} × ${b} − k² = 0이라 k² = ${a * b}, k = ${kk}${jo(kk, '이에요/예요')}. 둘째 식이 첫째 식의 ${kk} ÷ ${a}배여야 하니 m = ${par(p)} × ${kk} ÷ ${a} = ${signed(m)}${jo(m, '이에요/예요')}. 더 해 볼 질문: m이 이 값이 아니면 해는 어떻게 될까요?`,
+              '해가 무수히 많으려면 먼저 ad − bc가 어때야 할까요? 그다음 두 식은 어떤 관계여야 할까요?'));
+          }
+        }
+        return list; });
+      }
+    }),
+    301: integerBoss({
+      name: '네모를 비스듬히 미는 벽지 공방', rounds: 5, sec: 300,
+      story: '나라면 정사각형 무늬를 비스듬히 밀어 늘였을 때 넓이가 몇 배가 될지 바로 말할 수 있을까요? 벽지 무늬 디자이너가 된 여러분이 행렬로 무늬를 바꿔 보며, 넓이 배율을 정하는 수 하나를 찾아내세요.',
+      card: '행렬식의 뜻 · 행렬 [a b ; c d]는 (1, 0)을 첫 열 (a, c)로, (0, 1)을 둘째 열 (b, d)로 보내고, 점 (x, y)를 (ax + by, cx + dy)로 보내요. 넓이가 1인 단위정사각형은 두 열을 두 변으로 하는 평행사변형이 되고, 그 넓이는 |ad − bc|예요. 그래서 어떤 무늬든 넓이가 |ad − bc|배가 돼요. ad − bc를 행렬식 det A라 하고, 음수이면 무늬가 뒤집히며(앞뒤 바뀜), 0이면 한 직선 위로 납작해져요. 두 행렬을 잇달아 쓰면 넓이 배율은 곱해져요(det(BA) = det B × det A).',
+      note: '옮겨 간 꼭짓점은 좌표평면에 찍고, 행렬은 보기를 눌러요. 나머지는 정수로 적어요.',
+      theme: { icon: '🖌️', accent: '#C4B5FD', tint: '#2E1065' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '301/0', () => { const list = [], R = seeded(3010);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const a = R(-3, 5), b = R(-3, 5), c = R(-3, 5), d = R(-3, 5), D = a * d - b * c, S = R(6, 40);
+            if(Math.abs(D) < 2 || Math.abs(D) > 12) continue;
+            const A = S * Math.abs(D);
+            list.push(whole(`벽지 무늬 디자이너가 먼저 관찰해요. 넓이가 ${S} cm²인 무늬 한 장을 행렬 ${mat(a, b, c, d)}${joText(mat(a, b, c, d), '으로/로')} 바꾸면 넓이는 몇 cm²가 되나요?`,
+              A, `ad − bc = ${par(a)} × ${par(d)} − ${par(b)} × ${par(c)} = ${signed(D)}${jo(D, '이에요/예요')}. 넓이는 |ad − bc|배가 되니 ${S} × ${Math.abs(D)} = ${A} cm²예요. 더 해 볼 질문: ad − bc가 음수일 때 무늬에는 무엇이 달라질까요?`,
+              '넓이 1인 정사각형이 몇 배가 되는지 알면, 다른 무늬는 어떻게 될까요?', 'cm²'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '301/1', () => { const list = [], R = seeded(3011);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const a = R(-3, 4), b = R(-3, 4), c = R(-3, 4), d = R(-3, 4);
+            if(!(a * d - b * c) || Math.abs(a + b) > 6 || Math.abs(c + d) > 6) continue;
+            const ans = point(a + b, c + d);
+            list.push(plane(whole(`벽지 무늬 디자이너가 넓이 1인 정사각형 무늬(꼭짓점 (0, 0), (1, 0), (0, 1), (1, 1))를 행렬 ${mat(a, b, c, d)}${joText(mat(a, b, c, d), '으로/로')} 바꿀 때 어디로 갈지 예상해요. 꼭짓점 (1, 1)이 옮겨 간 점을 좌표평면에 찍으세요.`,
+              ans, `(1, 0)은 첫 열 ${point(a, c)}${joText(point(a, c), '으로/로')}, (0, 1)은 둘째 열 ${point(b, d)}${joText(point(b, d), '으로/로')} 가요. (1, 1) = (1, 0) + (0, 1)이라 옮겨 간 점은 두 열의 합 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 옮겨 간 네 꼭짓점으로 평행사변형의 넓이를 어떻게 셀 수 있을까요?`,
+              '(1, 0)과 (0, 1)은 각각 어디로 갈까요? (1, 1)은 그 둘로 어떻게 만들 수 있을까요?')));
+          }
+          return list; });
+        }
+        if(k === 2){
+          const kinds = [
+            { key: 'keep', desc: '무늬의 넓이를 늘리지도 줄이지도 않는 행렬을', ok: D => Math.abs(D) === 1, why: '절댓값이 1이라 넓이가 그대로예요', more: '[1 2 ; 0 1]처럼 넓이는 그대로인데 모양은 바뀌는 행렬을 하나 더 찾아보세요.' },
+            { key: 'flip', desc: '무늬를 뒤집어 놓는 행렬을', ok: D => D < 0, why: '음수라 무늬가 뒤집혀요', more: '뒤집는 행렬을 두 번 이어 쓰면 무늬는 어떻게 될까요?' },
+            { key: 'flat', desc: '무늬를 한 직선 위로 납작하게 만드는 행렬을', ok: D => D === 0, why: '0이라 넓이가 사라져요', more: '[2 4 ; 1 2]로 바꿀 때 서로 다른 두 점이 한 점으로 겹치는 예를 하나 찾아보세요.' }];
+          const kind = pick(kinds);
+          return from(pick, draw, `301/2/${kind.key}`, () => { const list = [], R = seeded(3012 + kinds.indexOf(kind));
+          for(let t = 0; t < 20000 && list.length < 200; t++){
+            const ms = [0, 1, 2, 3].map(() => [R(-3, 4), R(-3, 4), R(-3, 4), R(-3, 4)]), Ds = ms.map(([a, b, c, d]) => a * d - b * c);
+            if(Ds.filter(kind.ok).length !== 1 || !kind.ok(Ds[0])) continue;
+            const strs = ms.map(m => mat(...m));
+            if(new Set(strs).size < 4 || ms.some(m => m.filter(v => !v).length > 1)) continue;
+            if(kind.key === 'flip' && !ms.slice(1).some(m => m.some(v => v < 0))) continue;
+            const ans = strs[0], [a, b, c, d] = ms[0], rest = Ds.slice(1);
+            const shown = shuffle(strs, R).join(', ');
+            list.push(choice(whole(`벽지 무늬 디자이너가 행렬 ${shown} 네 개를 시험해 봐요. 이 가운데 ${kind.desc} 고르세요.`,
+              ans, `${ans}${joText(ans, '은/는')} ad − bc = ${par(a)} × ${par(d)} − ${par(b)} × ${par(c)} = ${signed(Ds[0])}, ${kind.why}. 나머지의 ad − bc는 ${rest.map(signed).join(', ')}${jo(rest[2], '이에요/예요')}. 더 해 볼 질문: ${kind.more}`,
+              'ad − bc가 넓이 배율이라면, 그 부호와 크기는 각각 무엇을 알려 줄까요?'), strs));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '301/3', () => { const list = [], R = seeded(3013);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const a = [1, 2, 3, 4, 5, -1, -2, -3][R(0, 7)], b = R(-5, 5), c = R(-5, 5), S = R(2, 20), flip = R(0, 2) === 0, Dt = flip ? -S : S;
+            if(!b || !c || (Dt + b * c) % a) continue;
+            const kv = (Dt + b * c) / a;
+            if(Math.abs(kv) > 12) continue;
+            list.push(whole(`벽지 무늬 디자이너가 규칙을 거꾸로 써 봐요. 행렬 [${signed(a)} ${signed(b)} ; ${signed(c)} k]로 바꾸었더니 넓이 1인 정사각형이 넓이 ${S}인 평행사변형이 되었고, 무늬는 ${flip ? '뒤집혔어요' : '뒤집히지 않았어요'}. k는 얼마인가요?`,
+              kv, `${flip ? '뒤집혔으니' : '뒤집히지 않았으니'} ad − bc = ${signed(Dt)}이어야 해요. ${par(a)} × k − ${par(b)} × ${par(c)} = ${signed(Dt)}에서 ${a === 1 ? '' : `${lin([a], ['k'])} = ${signed(Dt + b * c)}, `}k = ${signed(kv)}${jo(kv, '이에요/예요')}. 더 해 볼 질문: 무늬가 ${flip ? '뒤집히지 않았다면' : '뒤집혔다면'} k는 얼마일까요?`,
+              '넓이와 뒤집힘을 함께 담은 수 하나는 무엇일까요? 그 수를 k로 적어 보면요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '301/4', () => { const list = [], R = seeded(3014);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const p = R(2, 8), q = R(2, 8), A = [R(-3, 3), R(-3, 3), R(-3, 3), R(-3, 3)], B = [R(-3, 3), R(-3, 3), R(-3, 3), R(-3, 3)];
+          const dA = A[0] * A[3] - A[1] * A[2], dB = B[0] * B[3] - B[1] * B[2];
+          if((p * q) % 2 || Math.abs(dA) < 2 || Math.abs(dB) < 2 || Math.abs(dA) > 6 || Math.abs(dB) > 6 || p === q) continue;
+          const T = p * q / 2, ans = T * Math.abs(dA * dB);
+          list.push(whole(`벽지 무늬 디자이너가 마지막 실험을 해요. 만약 무늬를 두 번 바꾼다면 넓이는 어떻게 될까요? 꼭짓점이 (0, 0), (${p}, 0), (0, ${q})인 삼각형을 A = ${mat(...A)}${joText(mat(...A), '으로/로')} 바꾼 뒤 다시 B = ${mat(...B)}${joText(mat(...B), '으로/로')} 바꾸면, 마지막 도형의 넓이는 얼마인가요?`,
+            ans, `삼각형 넓이는 ${p} × ${q} ÷ 2 = ${T}이고 det A = ${signed(dA)}, det B = ${signed(dB)}${jo(dB, '이에요/예요')}. 넓이 배율은 곱해지니 ${T} × ${Math.abs(dA)} × ${Math.abs(dB)} = ${ans}${jo(ans, '이에요/예요')}. 더 해 볼 질문: B를 먼저 쓰고 A를 나중에 쓰면 넓이가 커질지, 작아질지, 같을지 먼저 예상해 보세요.`,
+            '한 번 바꿀 때 넓이가 몇 배가 될까요? 두 번 바꾸면 그 배율들은 어떻게 합쳐질까요?'));
+        }
+        return list; });
+      }
+    }),
+    302: integerBoss({
+      name: '바람에도 안 휘는 풍향계 탑', rounds: 5, sec: 330,
+      story: '나라면 행렬로 화살표를 바꿨을 때 처음과 같은 직선 위에 그대로 남는 화살표를 찾아낼 수 있을까요? 풍향계 연구원이 된 여러분이 화살표를 넣어 보며, 길이와 앞뒤만 바뀌고 같은 직선 위에 남는 고유 방향과 그 배수를 스스로 찾아내세요.',
+      card: '고윳값과 고유벡터 · 0이 아닌 벡터 v에 대해 Av = λv이면 v를 고유벡터, λ를 고윳값이라 해요(Av는 v와 같은 직선 위에 있고 길이는 |λ|배, λ가 음수면 방향만 반대). 행렬 A = [a b ; c d]의 고윳값은 특성방정식 λ² − (a + d)λ + (ad − bc) = 0의 근이라서 두 고윳값의 합은 a + d, 곱은 ad − bc예요. 고윳값 λ를 구한 뒤 (a − λ)x + by = 0을 만족하는 (x, y)가 그 고유 방향이에요. 고유벡터를 몇 배 해도 같은 고윳값의 고유벡터예요.',
+      note: '같은 직선 위에 남는 화살표는 보기를 누르고, 고유 방향은 좌표평면에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🌬️', accent: '#7DD3FC', tint: '#082F49' },
+      make(k, pick, draw){
+        const eigList = () => { const list = [];
+          for(const a of range(-3, 6)) for(const b of range(-4, 5)) for(const c of range(-4, 5)) for(const d of range(-3, 6)){
+            if(!b || !c) continue;
+            const t = a + d, D = a * d - b * c, disc = t * t - 4 * D, s = Math.sqrt(disc);
+            if(!D || disc <= 0 || !Number.isInteger(s)) continue;
+            list.push({ a, b, c, d, t, D, l1: (t + s) / 2, l2: (t - s) / 2 });
+          }
+          return list; };
+        const vec = (M, l) => prim(M.b, l - M.a);
+        const mul = (M, v) => [M.a * v[0] + M.b * v[1], M.c * v[0] + M.d * v[1]];
+        const mOf = M => mat(M.a, M.b, M.c, M.d);
+        if(k === 0){
+          return from(pick, draw, '302/0', () => { const list = [], R = seeded(3020), all = eigList();
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)], l = R(0, 1) ? M.l1 : M.l2, s = [1, -1, 2][R(0, 2)], v = vec(M, l).map(x => x * s || 0);
+            if(!l || Math.abs(v[0]) > 6 || Math.abs(v[1]) > 6) continue;
+            const Av = mul(M, v);
+            list.push(whole(`풍향계 연구원이 먼저 화살표 하나를 넣어 봐요. 행렬 A = ${mOf(M)}에 벡터 v = ${point(...v)}${joText(point(...v), '을/를')} 곱하면 Av는 v의 몇 배인가요?`,
+              l, `Av = ${point(...Av)} = ${signed(l)} × ${point(...v)}${joText(point(...v), '이라서/라서')} v와 같은 직선 위에 있어요${l < 0 ? '(방향만 반대)' : ''}. 그래서 v는 고유벡터이고 고윳값은 ${signed(l)}${jo(l, '이에요/예요')}. 더 해 볼 질문: 3v에 A를 곱하면 3v의 몇 배가 될지 계산하기 전에 먼저 말해 보세요.`,
+              'Av를 직접 계산한 뒤, 두 성분이 v의 성분의 몇 배인지 견주면 어떨까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '302/1', () => { const list = [], R = seeded(3021), all = eigList();
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)], l = R(0, 1) ? M.l1 : M.l2, e = vec(M, l);
+            if(Math.abs(e[0]) > 5 || Math.abs(e[1]) > 5) continue;
+            const isEig = v => parallel(mul(M, v), v);
+            const cands = [[e[1], e[0]], [M.a, M.c], [M.b, M.d], [M.a, M.b], [M.c, M.d], prim(M.b, M.a + l), [e[0] + 1, e[1] + 1], [e[0] - 1, e[1] + 2], [1, 1], [1, -1], [1, 2], [2, 1], [2, -1], [1, -2]]
+              .filter(v => (v[0] || v[1]) && Math.abs(v[0]) <= 6 && Math.abs(v[1]) <= 6 && !isEig(v) && v[0] !== e[0] && v[1] !== e[1]);
+            const ans = point(...e), wrong = [...new Set(cands.map(v => point(...v)))].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            const pickW = sample(wrong, 3, R), w = cands.find(v => point(...v) === pickW[0]), Aw = mul(M, w);
+            list.push(choice(whole(`풍향계 연구원이 행렬 A = ${mOf(M)}${joText(mOf(M), '으로/로')} 바꿔도 같은 직선 위에 남을 화살표를 예상해요. 아래 네 벡터 가운데 A를 곱해도 처음과 같은 직선 위에 남는 것을 고르세요.`,
+              ans, `A${ans} = ${point(...mul(M, e))} = ${signed(l)} × ${ans}${joText(ans, '이라서/라서')} 같은 직선 위에 남아요. 다른 보기는 예를 들어 A${pickW[0]} = ${point(...Aw)}처럼 다른 직선으로 벗어나요. 더 해 볼 질문: 같은 직선 위에 남는 화살표는 몇 방향이나 있을까요?`,
+              '어떤 화살표가 «같은 직선 위에 남는다»는 것을 무엇으로 알아볼 수 있을까요?'), [ans, ...pickW]));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '302/2', () => { const list = [], R = seeded(3022), all = eigList();
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)];
+            if(M.l1 === M.l2) continue;
+            list.push(whole(`풍향계 연구원이 이번에는 화살표 없이 계산만으로 확인해요. 행렬 A = ${mOf(M)}의 고윳값 가운데 큰 것은 얼마인가요?`,
+              M.l1, `특성방정식은 ${charPoly(M.t, M.D)} = 0이에요. ${lamFactor(M.l1)}${lamFactor(M.l2)} = 0이라 고윳값은 ${signed(M.l1)}, ${signed(M.l2)}이고 큰 것은 ${signed(M.l1)}${jo(M.l1, '이에요/예요')}. 더 해 볼 질문: 두 고윳값의 합과 곱은 A의 어느 수들과 같을까요?`,
+              '고윳값이 꼭 만족해야 하는 식이 카드에 있을까요? 그 식의 계수는 A의 어느 수들에서 올까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '302/3', () => { const list = [], R = seeded(3023), all = eigList();
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)], l = R(0, 1) ? M.l1 : M.l2, e = vec(M, l);
+            if(e[0] <= 0 || Math.abs(e[0]) > 6 || Math.abs(e[1]) > 6 || M.l1 === M.l2) continue;
+            const ans = point(...e);
+            list.push(plane(whole(`풍향계 연구원이 고유 방향을 찾는 규칙을 써 봐요. 행렬 A = ${mOf(M)}의 고윳값 하나가 ${signed(l)}${jo(l, '이에요/예요')}. 이 고윳값의 고유 방향 위에 있는 격자점 가운데 원점에서 가장 가깝고 x좌표가 양수인 점을 찍으세요.`,
+              ans, `(a − λ)x + by = 0에 넣으면 ${lin([M.a - l, M.b], ['x', 'y'])} = 0이에요. 이 식을 만족하면서 x좌표가 양수인 가장 작은 정수 점은 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 다른 고윳값의 고유 방향은 이 방향과 어떤 관계일까요?`,
+              '고윳값을 알 때, 고유 방향 위의 점은 x와 y 사이에 어떤 관계를 지킬까요?')));
+          }
+          return list; });
+        }
+        return from(pick, draw, '302/4', () => { const list = [], R = seeded(3024);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const a = R(-3, 6), b = R(-4, 5), c = R(-4, 5), l1 = R(-4, 6);
+          if(!b || !c || a === l1 || (b * c) % (a - l1)) continue;
+          const tv = l1 + b * c / (a - l1), l2 = a + tv - l1;
+          if(Math.abs(tv) > 9 || l2 === l1) continue;
+          list.push(whole(`풍향계 연구원이 마지막 실험을 해요. 만약 행렬 A = [${signed(a)} ${signed(b)} ; ${signed(c)} t]의 t를 골라 고윳값 하나를 ${signed(l1)}${jo(l1, '으로/로')} 만든다면 다른 고윳값은 어떻게 될까요? 그때 다른 고윳값은 얼마인가요?`,
+            l2, `λ = ${signed(l1)}${jo(l1, '이/가')} 고윳값이면 (a − λ)(t − λ) − bc = 0이라 ${par(a - l1)} × ${lamFactor(l1).replace('λ', 't')} − ${par(b * c)} = 0, t = ${signed(tv)}${jo(tv, '이에요/예요')}. 두 고윳값의 합은 a + t = ${signed(a + tv)}${jo(a + tv, '이라서/라서')} 다른 고윳값은 ${signed(a + tv)} − ${par(l1)} = ${signed(l2)}${jo(l2, '이에요/예요')}. 더 해 볼 질문: t를 1 키우면 두 고윳값의 합은 얼마가 될까요?`,
+            '고윳값 하나를 알 때 쓸 수 있는 식은 무엇무엇일까요? 모르는 t와 다른 고윳값 가운데 무엇을 먼저 구할까요?'));
+        }
+        return list; });
+      }
+    }),
+    303: integerBoss({
+      name: '백 번 곱하기 전에 지름길 찾는 배양실', rounds: 5, sec: 360,
+      story: '나라면 행렬을 백 번 곱해야 할 때 정말 하나씩 곱할까요? 개체 수 예측 연구원이 된 여러분이 고윳값과 고유벡터를 써서 거듭제곱을 수의 거듭제곱으로 바꾸는 지름길을 찾아보세요.',
+      card: '대각화와 거듭제곱 · v가 고윳값 λ의 고유벡터이면 Aⁿv = λⁿv예요. A의 고유벡터 v₁, v₂(고윳값 λ₁, λ₂)가 나란하지 않으면 어떤 벡터든 x = s·v₁ + t·v₂로 나타낼 수 있고, Aⁿx = s·λ₁ⁿ·v₁ + t·λ₂ⁿ·v₂예요. 이것은 A = PDP⁻¹(P는 고유벡터를 열로, D는 고윳값을 대각선에 둔 행렬)로 쓰면 Aⁿ = PDⁿP⁻¹이고 Dⁿ은 대각선의 수만 n제곱하면 되는 것과 같아요. n이 커지면 절댓값이 가장 큰 고윳값의 항이 나머지를 압도해서, Aⁿx는 그 고유 방향으로 기울어요.',
+      note: '빨리 커지는 차례는 차례대로 누르고, 다가가는 값은 보기를 눌러요. 나머지는 정수로 적어요.',
+      theme: { icon: '🦠', accent: '#BEF264', tint: '#1A2E05' },
+      make(k, pick, draw){
+        const eigList = () => { const list = [];
+          for(const a of range(-3, 6)) for(const b of range(-4, 5)) for(const c of range(-4, 5)) for(const d of range(-3, 6)){
+            if(!b || !c) continue;
+            const t = a + d, D = a * d - b * c, disc = t * t - 4 * D, s = Math.sqrt(disc);
+            if(!D || disc <= 0 || !Number.isInteger(s)) continue;
+            list.push({ a, b, c, d, t, D, l1: (t + s) / 2, l2: (t - s) / 2 });
+          }
+          return list; };
+        const vec = (M, l) => prim(M.b, l - M.a);
+        const mul = (M, v) => [M.a * v[0] + M.b * v[1], M.c * v[0] + M.d * v[1]];
+        const mOf = M => mat(M.a, M.b, M.c, M.d);
+        const which = ['첫째', '둘째'];
+        const small = [[1, 1], [1, -1], [1, 2], [2, 1], [1, -2], [2, -1], [1, 3], [3, 1], [1, 0], [0, 1], [2, 3], [3, 2]];
+        if(k === 0){
+          return from(pick, draw, '303/0', () => { const list = [], R = seeded(3030), all = eigList();
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)], l = R(0, 1) ? M.l1 : M.l2, n = R(3, 5), sg = [1, -1][R(0, 1)], v = vec(M, l).map(x => x * sg || 0);
+            if(![-3, -2, 2, 3].includes(l) || Math.abs(v[0]) > 5 || Math.abs(v[1]) > 5) continue;
+            const i = v[0] ? (v[1] ? R(0, 1) : 0) : 1, ans = l ** n * v[i];
+            list.push(whole(`개체 수 예측 연구원이 먼저 살펴봐요. 벡터 v = ${point(...v)}${joText(point(...v), '은/는')} 행렬 A = ${mOf(M)}의 고유벡터예요. A<sup>${n}</sup>v의 ${which[i]} 성분은 얼마인가요?`,
+              ans, `Av = ${point(...mul(M, v))} = ${signed(l)}v라서 고윳값은 ${signed(l)}${jo(l, '이에요/예요')}. A<sup>${n}</sup>v = ${par(l)}<sup>${n}</sup>v라서 ${which[i]} 성분은 ${signed(l ** n)} × ${par(v[i])} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: 고유벡터가 아닌 벡터라면 A<sup>${n}</sup>을 어떻게 빨리 곱할까요?`,
+              'A를 한 번 곱하면 v가 몇 배가 될까요? 그렇다면 여러 번 곱하면요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '303/1', () => { const list = [], R = seeded(3031);
+          const pool = [-3, -2.5, -2, -1.5, -0.5, 0.5, 0.8, 1.2, 1.5, 2, 2.5, 3];
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const pairs = [0, 1, 2].map(() => sample(pool, 2, R)), slow = R(0, 1) === 1;
+            const dom = pairs.map(p => Math.max(...p.map(Math.abs)));
+            if(new Set(dom).size < 3 || dom.some(x => x <= 1)) continue;
+            const names = ord.slice(0, 3), ranked = rankBy(names, dom, !slow);
+            const n1 = rankBy(names, pairs.map(p => Math.max(...p)), !slow), n2 = rankBy(names, pairs.map(sum), !slow);
+            if(ranked.join() === n1.join() && ranked.join() === n2.join()) continue;
+            const ans = ranked.join(' → '), tb = table('세 모형의 고윳값', ['모형', '두 고윳값'], pairs.map((p, i) => [names[i], `${num(p[0])}, ${num(p[1])}`]));
+            const domText = names.map((m, i) => `${m} ${num(dom[i])}`).join(', '), speed = slow ? '느리게' : '빨리';
+            list.push(order(whole(`개체 수 예측 연구원이 세 모형의 행렬을 대각화해 고윳값을 적었어요.${tb}n이 커질 때 A<sup>n</sup>의 성분 크기가 가장 ${speed} 커지는 모형부터 예상해 차례대로 누르세요.`,
+              ans, `n이 커지면 절댓값이 가장 큰 고윳값의 n제곱이 성분의 크기를 좌우하는데, 그 절댓값이 ${domText}${joText(domText, '이라서/라서')} ${speed} 커지는 차례는 ${ans}${joText(ans, '이에요/예요')}. 음수 고윳값은 곱할 때마다 부호가 바뀌어도 크기는 커져요. 더 해 볼 질문: 고윳값의 절댓값이 모두 1보다 작으면 A<sup>n</sup>은 어떻게 될까요?`,
+              '음수 고윳값을 여러 번 곱하면 부호와 크기는 각각 어떻게 될까요?'), ranked));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '303/2', () => { const list = [], R = seeded(3032);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const v1 = small[R(0, small.length - 1)].map(x => x * [1, -1][R(0, 1)] || 0), v2 = small[R(0, small.length - 1)].map(x => x * [1, -1][R(0, 1)] || 0);
+            const [l1, l2] = sample([-2, -1, 2, 3], 2, R), n = R(3, 5), i = R(0, 1);
+            if(parallel(v1, v2)) continue;
+            const x = [v1[0] + v2[0], v1[1] + v2[1]], ans = l1 ** n * v1[i] + l2 ** n * v2[i];
+            if(!ans) continue;
+            list.push(whole(`개체 수 예측 연구원이 대각화로 확인해요. 행렬 A의 고유벡터 v₁ = ${point(...v1)}, v₂ = ${point(...v2)}의 고윳값은 각각 ${signed(l1)}, ${signed(l2)}${jo(l2, '이에요/예요')}. 처음 상태 x = v₁ + v₂ = ${point(...x)}일 때 A<sup>${n}</sup>x의 ${which[i]} 성분은 얼마인가요?`,
+              ans, `A<sup>${n}</sup>x = ${par(l1)}<sup>${n}</sup>v₁ + ${par(l2)}<sup>${n}</sup>v₂라서 ${which[i]} 성분은 ${signed(l1 ** n)} × ${par(v1[i])} + ${par(l2 ** n)} × ${par(v2[i])} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: n이 아주 커지면 두 항 가운데 어느 쪽이 남을까요?`,
+              'x를 고유벡터 조각으로 나눠 두면, A를 곱할 때 각 조각은 어떻게 될까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '303/3', () => { const list = [], R = seeded(3033), all = eigList();
+          for(let t = 0; t < 10000 && list.length < 240; t++){
+            const M = all[R(0, all.length - 1)];
+            const [ld, lo] = Math.abs(M.l1) > Math.abs(M.l2) ? [M.l1, M.l2] : Math.abs(M.l2) > Math.abs(M.l1) ? [M.l2, M.l1] : [0, 0];
+            if(!ld) continue;
+            const ed = vec(M, ld), eo = vec(M, lo), x0 = small[R(0, small.length - 1)].map(x => x * [1, -1][R(0, 1)] || 0);
+            if(!ed[0] || !eo[0] || !x0[0] || parallel(x0, ed) || parallel(x0, eo)) continue;
+            const ans = frac(ed[1], ed[0]), wrong = [...new Set([frac(eo[1], eo[0]), signed(ld), frac(x0[1], x0[0]), ...(ed[1] ? [frac(ed[0], ed[1])] : [])])].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            list.push(choice(whole(`개체 수 예측 연구원이 처음 상태 x = ${point(...x0)}에 행렬 A = ${mOf(M)}${joText(mOf(M), '을/를')} 거듭 곱하며 규칙을 찾아요. n이 커질 때 A<sup>n</sup>x의 (둘째 성분) ÷ (첫째 성분)은 어느 값에 가까워지는지 고르세요.`,
+              ans, `고윳값은 ${signed(M.l1)}, ${signed(M.l2)}이고 절댓값이 큰 ${signed(ld)}의 항이 남아 A<sup>n</sup>x는 그 고유 방향으로 기울어요. ${signed(ld)}의 고유 방향은 ${lin([M.a - ld, M.b], ['x', 'y'])} = 0에서 y ÷ x = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 처음 상태가 다른 고윳값의 고유벡터였다면 어떻게 될까요?`,
+              'n이 아주 커질 때 Aⁿx를 이루는 조각들은 각각 어떻게 자랄까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        return from(pick, draw, '303/4', () => { const list = [], R = seeded(3034);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const v1 = small[R(0, small.length - 1)].map(x => x * [1, -1][R(0, 1)] || 0), v2 = small[R(0, small.length - 1)].map(x => x * [1, -1][R(0, 1)] || 0);
+          const s = R(-2, 2), u = R(-2, 2), [l1, l2] = sample([-2, -1, 2, 3], 2, R), n = R(3, 4), i = R(0, 1);
+          if(parallel(v1, v2) || !s || !u || s === u) continue;
+          const x = [s * v1[0] + u * v2[0], s * v1[1] + u * v2[1]], ans = s * l1 ** n * v1[i] + u * l2 ** n * v2[i];
+          if(!ans || Math.abs(x[0]) > 12 || Math.abs(x[1]) > 12) continue;
+          list.push(whole(`개체 수 예측 연구원이 마지막 실험을 해요. 만약 처음 상태가 고유벡터의 합이 아니라 x = ${point(...x)}${joText(point(...x), '이라면/라면')} 어떻게 될까요? 고유벡터 v₁ = ${point(...v1)}, v₂ = ${point(...v2)}의 고윳값이 각각 ${signed(l1)}, ${signed(l2)}일 때 A<sup>${n}</sup>x의 ${which[i]} 성분은 얼마인가요?`,
+            ans, `x = s·v₁ + t·v₂로 놓고 두 성분의 연립방정식을 풀면 s = ${signed(s)}, t = ${signed(u)}${jo(u, '이에요/예요')}. A<sup>${n}</sup>x = s·λ₁<sup>${n}</sup>v₁ + t·λ₂<sup>${n}</sup>v₂라서 ${which[i]} 성분은 ${par(s)} × ${par(l1 ** n)} × ${par(v1[i])} + ${par(u)} × ${par(l2 ** n)} × ${par(v2[i])} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: A를 하나씩 곱해 A<sup>100</sup>을 만들려면 행렬 곱셈을 몇 번 해야 할까요?`,
+            '앞 문항과 달리 x가 v₁ + v₂가 아니에요. 이 차이를 메우려면 무엇을 먼저 알아내야 할까요?'));
+        }
+        return list; });
+      }
+    }),
+    304: integerBoss({
+      name: '한 번에 뛰어넘는 솔방울 계단', rounds: 5, sec: 300,
+      story: '나라면 피보나치 수열의 백 번째 수를 구하려고 정말 아흔아홉 번을 더할까요? 솔방울 관찰자가 된 여러분이 점화식을 행렬 하나의 거듭제곱으로 바꿔, 멀리 한 번에 뛰어넘는 길을 직접 찾아보세요.',
+      card: '피보나치의 행렬 표현 · 점화식 aₙ₊₁ = p·aₙ + q·aₙ₋₁은 (aₙ₊₁, aₙ) = M(aₙ, aₙ₋₁), M = [p q ; 1 0]으로 쓸 수 있어 M을 한 번 곱할 때마다 한 항씩 나아가요. 피보나치 수(F(0) = 0, F(1) = F(2) = 1)는 M = [1 1 ; 1 0]이고, Mⁿ = [F(n + 1) F(n) ; F(n) F(n − 1)]이에요. 행렬은 Mᵐ⁺ⁿ = Mᵐ · Mⁿ이라 거듭제곱을 나눠 곱할 수 있어요. M = [p 1 ; 1 0]의 역행렬 [0 1 ; 1 −p]를 곱하면 거꾸로 aₙ₋₁ = aₙ₊₁ − p·aₙ으로 한 항씩 돌아가요.',
+      note: '알맞은 행렬은 보기를 누르고, 거꾸로 간 첫 두 항은 좌표평면에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🍍', accent: '#FDE68A', tint: '#3F2A06' },
+      make(k, pick, draw){
+        const F = [0, 1]; while(F.length < 40) F.push(F[F.length - 1] + F[F.length - 2]);
+        const rec = (p, q) => `aₙ₊₁ = ${lin([p, q], ['aₙ', 'aₙ₋₁'])}`;
+        if(k === 0){
+          return from(pick, draw, '304/0', () => { const list = [];
+          const pos = [['왼쪽 위', 1], ['오른쪽 위', 0], ['오른쪽 아래', -1]];
+          for(const n of range(5, 14)) for(const [name, s] of pos){
+            const ans = F[n + s];
+            list.push(whole(`솔방울 관찰자가 먼저 행렬을 거듭 곱해 봐요. M = [1 1 ; 1 0]을 ${n}번 곱한 M<sup>${n}</sup>의 ${name} 칸에 오는 수는 무엇인가요?`,
+              ans, `M<sup>n</sup> = [F(n + 1) F(n) ; F(n) F(n − 1)]이고 피보나치 수는 ${F.slice(1, n + 2).join(', ')}${jo(F[n + 1], '이에요/예요')}. 그래서 ${name} 칸은 F(${n + s}) = ${ans}${jo(ans, '이에요/예요')}. 더 해 볼 질문: M을 한 번 더 곱하면 네 칸은 어떻게 바뀔까요?`,
+              'M을 두세 번 직접 곱해 보면 네 칸에 어떤 수들이 보일까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '304/1', () => { const list = [], R = seeded(3041);
+          for(const p of range(1, 6)) for(const q of [-3, -2, -1, 1, 2, 3, 4, 5, 6]){
+            if(p === q) continue;
+            const ans = mat(p, q, 1, 0), wrong = [...new Set([mat(q, p, 1, 0), mat(p, q, 0, 1), mat(1, 0, p, q), mat(p, 1, q, 0)])].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            list.push(choice(whole(`솔방울 관찰자가 다른 규칙의 수열도 행렬 하나로 바꿀 수 있을지 예상해요. 점화식 ${rec(p, q)}${joText(rec(p, q), '을/를')} (aₙ₊₁, aₙ) = M(aₙ, aₙ₋₁)로 쓸 때 알맞은 행렬 M을 고르세요.`,
+              ans, `첫째 줄은 aₙ₊₁ = ${p} × aₙ + ${par(q)} × aₙ₋₁이고, 둘째 줄은 aₙ = 1 × aₙ + 0 × aₙ₋₁이에요. 그래서 M = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: M을 여러 번 곱하면 그 칸들에는 이 수열의 어떤 항들이 나타날까요?`,
+              'aₙ은 aₙ과 aₙ₋₁로 어떻게 나타낼 수 있을까요? 그 식도 행렬의 한 줄이 되지 않을까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '304/2', () => { const list = [], R = seeded(3042);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const p = R(1, 4), q = R(-2, 4), a0 = R(-3, 5), a1 = R(-3, 5);
+            if(!q || (p === 1 && q === 1) || a0 === a1) continue;
+            const a = [a0, a1]; for(let i = 2; i <= 4; i++) a.push(p * a[i - 1] + q * a[i - 2]);
+            if(!a[4] || Math.abs(a[4]) > 999) continue;
+            const step = i => `a${'₂₃₄'[i - 2]} = ${p} × ${par(a[i - 1])} + ${par(q)} × ${par(a[i - 2])} = ${signed(a[i])}`;
+            list.push(whole(`솔방울 관찰자가 앞 문항처럼 점화식을 행렬로 바꿔 확인해요. ${rec(p, q)}이고 a₀ = ${signed(a0)}, a₁ = ${signed(a1)}일 때 (a₄, a₃) = M³(a₁, a₀)의 a₄는 얼마인가요?`,
+              a[4], `M을 한 번 곱할 때마다 한 항씩 나아가서 ${step(2)}, ${step(3)}, ${step(4)}${jo(a[4], '이에요/예요')}. 더 해 볼 질문: 같은 점화식에서 a₀ = 1, a₁ = 1로 바꾸면 a₄는 얼마가 될까요?`,
+              'M을 한 번 곱하면 (a₁, a₀)은 무엇으로 바뀔까요? 세 번이면요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '304/3', () => { const list = [];
+          for(const p of [2, 3]) for(const a0 of range(-6, 6)) for(const a1 of range(-6, 6)){
+            if(!(a0 < 0 || a1 < 0) || a0 === a1) continue;
+            const a = [a0, a1]; for(let i = 2; i <= 4; i++) a.push(p * a[i - 1] + a[i - 2]);
+            if(Math.abs(a[4]) > 99 || !a[3] || !a[4]) continue;
+            const ans = point(a0, a1);
+            list.push(plane(whole(`솔방울 관찰자가 규칙을 거꾸로 써 봐요. ${rec(p, 1)}인 수열에서 a₃ = ${signed(a[3])}, a₄ = ${signed(a[4])}${jo(a[4], '이에요/예요')}. M의 역행렬로 거꾸로 가서, a₀을 x좌표, a₁을 y좌표로 하는 점을 찍으세요.`,
+              ans, `거꾸로 가면 aₙ₋₁ = aₙ₊₁ − ${p}aₙ이라 a₂ = ${signed(a[4])} − ${p} × ${par(a[3])} = ${signed(a[2])}, a₁ = ${signed(a[3])} − ${p} × ${par(a[2])} = ${signed(a1)}, a₀ = ${signed(a[2])} − ${p} × ${par(a1)} = ${signed(a0)}${jo(a0, '이에요/예요')}. 그래서 점은 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: aₙ₊₁ = aₙ + 2aₙ₋₁에서 a₃ = 5, a₄ = 11이면 a₂는 얼마일까요?`,
+              '앞으로 가는 규칙을 거꾸로 따라가려면, 무엇을 알고 무엇을 구해야 할까요?'), -6, 6));
+          }
+          return list; });
+        }
+        return from(pick, draw, '304/4', () => { const list = [];
+        for(const m of range(5, 13)) for(const n of range(5, 13)){
+          if(m === n || m + n > 24 || m + n === 12) continue;
+          const ans = F[m + n];
+          list.push(whole(`솔방울 관찰자가 마지막 실험을 해요. 만약 F(1)부터 하나씩 더하지 않고 이미 아는 네 수 F(${m}) = ${F[m]}, F(${m + 1}) = ${F[m + 1]}, F(${n}) = ${F[n]}, F(${n + 1}) = ${F[n + 1]}만으로 한 번에 멀리 뛴다면, m = ${m}, n = ${n}일 때 Mᵐ⁺ⁿ = Mᵐ · Mⁿ으로 구한 F(${m + n})${joText(`F(${m + n})`, '은/는')} 얼마일까요?`,
+            ans, `Mᵐ⁺ⁿ의 오른쪽 위 칸은 Mᵐ의 첫 행과 Mⁿ의 둘째 열을 곱한 F(m + 1)F(n) + F(m)F(n − 1)이에요. F(${n - 1}) = ${F[n + 1]} − ${F[n]} = ${F[n - 1]}${jo(F[n - 1], '이라서/라서')} ${F[m + 1]} × ${F[n]} + ${F[m]} × ${F[n - 1]} = ${ans}${jo(ans, '이에요/예요')}. 더 해 볼 질문: m = n으로 두면 F(2n)을 어떻게 빨리 구할 수 있을까요?`,
+            'F(m + n)은 Mᵐ⁺ⁿ의 어디에 있을까요? 그 행렬을 이미 아는 행렬들로 만들 수 있을까요?'));
+        }
+        return list; });
+      }
+    }),
+    305: integerBoss({
+      name: '왼쪽 아래를 비우는 계단 승강기', rounds: 5, sec: 360,
+      story: '나라면 미지수가 셋인 연립방정식을 컴퓨터처럼 규칙 하나로 풀 수 있을까요? 소거 로봇 조종사가 된 여러분이 식을 더하고 빼 왼쪽 아래를 0으로 비우는 계단을 직접 만들어 보세요.',
+      card: '가우스 소거법 · 한 식에 어떤 수를 곱해 다른 식에서 빼도(더해도) 해는 그대로예요. ①로 ② · ③의 x 계수를 0으로 만들고, 새 ②로 ③의 y 계수를 0으로 만들면 계단 꼴(왼쪽 아래가 모두 0)이 돼요. 빼야 하는 배수는 (없앨 계수) ÷ (위 식의 같은 자리 계수)예요. 계단 꼴이 되면 맨 아래 식부터 미지수 하나씩 구해 위로 되짚어 대입해요. 맨 아래 식의 z 계수가 0이 되면 해가 하나로 정해지지 않아요(없거나 무수히 많음). 위 식의 첫 계수가 0이면 아래 식과 맞바꿔요.',
+      note: '되짚어 구한 해는 보기를 누르고, z는 수직선에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🛗', accent: '#F0ABFC', tint: '#3B0764' },
+      make(k, pick, draw){
+        const V = ['x', 'y', 'z'];
+        const row = (cs, r) => eqn(cs, V, r);
+        const sysTable = (rows, cap = '연립방정식') => table(cap, ['식', '내용'], rows.map((r, i) => [circled[i], r]));
+        // 계단 꼴 U 와 배수 m1(②), m2 · m3(③)로 원래 식을 만든다
+        const build3 = R => {
+          const a = [1, 2, 3, -1, -2][R(0, 4)], b = R(-3, 4), c = R(-3, 4), e = [1, 2, -1, 3, -2][R(0, 4)], f = R(-3, 4), h = [1, 2, -1, 3, -2, 4][R(0, 4)];
+          const sol = [R(-4, 4), R(-4, 4), R(-4, 4)], m1 = [2, 3, -2, -3, 4][R(0, 4)], m2 = [2, -2, 3, -1, 4, -3][R(0, 5)], m3 = [2, -2, 1, -1, 3][R(0, 4)];
+          const U1 = [a, b, c], U2 = [0, e, f], U3 = [0, 0, h];
+          const rhs = U => dot(U, sol);
+          const R1 = U1, R2 = U2.map((v, i) => v + m1 * U1[i]), R3 = U3.map((v, i) => v + m2 * U1[i] + m3 * U2[i]);
+          return { U1, U2, U3, R1, R2, R3, sol, m1, m2, m3, r1: rhs(R1), r2: rhs(R2), r3: rhs(R3), g: rhs(U2), i3: rhs(U3), a, b, c, e, f, h };
+        };
+        const fits = S => [S.R1, S.R2, S.R3].every(r => r.every(v => Math.abs(v) <= 12) && r.filter(v => v).length >= 2) && [S.r1, S.r2, S.r3].every(v => Math.abs(v) <= 40);
+        if(k === 0){
+          return from(pick, draw, '305/0', () => { const list = [], R = seeded(3050);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const S = build3(R); if(!fits(S)) continue;
+            const tb = sysTable([row(S.R1, S.r1), row(S.R2, S.r2), row(S.R3, S.r3)]);
+            list.push(whole(`소거 로봇 조종사가 먼저 첫 계단을 살펴봐요.${tb}② 식에서 ① 식의 몇 배를 빼야 ② 식의 x 계수가 0이 되나요?`,
+              S.m1, `② 식의 x 계수 ${signed(S.R2[0])}${jo(S.R2[0], '을/를')} ① 식의 x 계수 ${signed(S.a)}${jo(S.a, '으로/로')} 나누면 ${signed(S.R2[0])} ÷ ${par(S.a)} = ${signed(S.m1)}${jo(S.m1, '이에요/예요')}. ② − ${par(S.m1)} × ①을 하면 x가 사라지고 해는 그대로예요. 더 해 볼 질문: ① 식의 x 계수가 0이었다면 어떻게 해야 할까요?`,
+              '② 식에서 x를 지우려면 ① 식을 어떻게 써먹을 수 있을까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '305/1', () => { const list = [], R = seeded(3051);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const S = build3(R); if(!fits(S)) continue;
+            const target = R(0, 1), ans = target ? S.g : S.e, name = target ? '오른쪽 상수' : 'y 계수';
+            const before = target ? S.r2 : S.R2[1], top = target ? S.r1 : S.R1[1];
+            if(!ans) continue;
+            const tb = sysTable([row(S.R1, S.r1), row(S.R2, S.r2), row(S.R3, S.r3)]);
+            list.push(whole(`소거 로봇 조종사가 앞에서처럼 ② 식에서 ① 식의 알맞은 배수를 빼 x를 없애요.${tb}x를 없앤 새 ② 식의 ${name}${joText(name, '은/는')} 얼마인가요?`,
+              ans, `② 식의 x 계수는 ① 식의 ${signed(S.m1)}배라 ② − ${par(S.m1)} × ①을 해요. 새 ② 식의 ${name}${joText(name, '은/는')} ${signed(before)} − ${par(S.m1)} × ${par(top)} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: ③ 식의 x도 같은 방법으로 없애면 무엇이 남을까요?`,
+              '식 하나를 통째로 몇 배 해서 뺄 때, 그 식의 어느 수들이 함께 바뀔까요?'));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '305/2', () => { const list = [], R = seeded(3052);
+          const tri = s => `x = ${signed(s[0])}, y = ${signed(s[1])}, z = ${signed(s[2])}`;
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const S = build3(R), [x, y, z] = S.sol;
+            if(!x || !y || !z || new Set([x, y, z].map(Math.abs)).size < 3 || !S.b || !S.c || !S.f) continue;
+            const ans = tri(S.sol), wrong = [...new Set([tri([y, x, z]), tri([z, y, x]), tri([-x, -y, z]), tri([x, -y, -z]), tri([-x, y, -z])])].filter(w => w !== ans);
+            if(wrong.length < 3 || Math.abs(S.g) > 40 || Math.abs(S.r1) > 40 || Math.abs(S.i3) > 40) continue;
+            const tb = sysTable([row(S.U1, S.r1), row(S.U2, S.g), row(S.U3, S.i3)], '계단 꼴로 만든 연립방정식');
+            list.push(choice(whole(`소거 로봇 조종사가 계단 꼴을 다 만들었어요.${tb}아래에서 위로 되짚어 대입해 해를 고르세요.`,
+              ans, `③ 식에서 z = ${signed(S.i3)} ÷ ${par(S.h)} = ${signed(z)}, ② 식에서 y = (${signed(S.g)} − ${par(S.f)} × ${par(z)}) ÷ ${par(S.e)} = ${signed(y)}, ① 식에서 x = (${signed(S.r1)} − ${par(S.b)} × ${par(y)} − ${par(S.c)} × ${par(z)}) ÷ ${par(S.a)} = ${signed(x)}${jo(x, '이에요/예요')}. 그래서 해는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 맨 아래 식이 0 = 5처럼 되면 해는 어떻게 될까요?`,
+              '계단 꼴이 된 지금, 세 미지수 가운데 무엇을 가장 먼저 알 수 있을까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '305/3', () => { const list = [], R = seeded(3053);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const S = build3(R), z = S.sol[2];
+            const A2 = S.U2, A3 = S.U3.map((v, i) => v + S.m3 * S.U2[i]), g3 = S.i3 + S.m3 * S.g;
+            if(!z || Math.abs(z) > 6 || !A3[2] || [S.g, g3].some(v => Math.abs(v) > 40)) continue;
+            const tb = sysTable([row(S.R1, S.r1), row(A2, S.g), row(A3, g3)], 'x를 없앤 연립방정식');
+            list.push(line(whole(`소거 로봇 조종사가 x를 없앤 두 식으로 다음 계단을 만들어요.${tb}③ 식의 y도 없애 z를 구한 뒤 수직선에 찍으세요.`,
+              z, `③ 식의 y 계수는 ② 식의 ${signed(S.m3)}배라 ③ − ${par(S.m3)} × ②를 하면 ${row(S.U3, S.i3)}${joText(row(S.U3, S.i3), '이/가')} 남아요. 그래서 z = ${signed(S.i3)} ÷ ${par(S.h)} = ${signed(z)}${jo(z, '이에요/예요')}. 더 해 볼 질문: 남은 z 계수가 0이었다면 z는 어떻게 될까요?`,
+              '③ 식에서 y를 지우고 z만 남기려면 어느 식을 쓸 수 있을까요?'), -6, 6));
+          }
+          return list; });
+        }
+        return from(pick, draw, '305/4', () => { const list = [], R = seeded(3054);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const S = build3(R); if(!fits(S)) continue;
+          const c0 = S.m2 * S.c + S.m3 * S.f;
+          if(!c0 || c0 === S.R3[2] || !S.f || !S.c) continue;
+          const row3 = `${lin([S.R3[0], S.R3[1]], ['x', 'y'])} + kz = ${signed(S.r3)}`;
+          const tb = sysTable([row(S.R1, S.r1), row(S.R2, S.r2), row3]);
+          list.push(whole(`소거 로봇 조종사가 마지막 실험을 해요. 만약 ③ 식의 z 계수를 k로 바꾼다면 계단이 끝까지 이어질까요?${tb}계단 꼴을 만들었을 때 해가 하나로 정해지지 않게 하는 k는 얼마인가요?`,
+            c0, `② − ${par(S.m1)} × ①, ③ − ${par(S.m2)} × ①로 x를 없애고 ③ − ${par(S.m3)} × ②로 y를 없애면, ③ 식의 z 계수는 k − ${par(S.m2)} × ${par(S.c)} − ${par(S.m3)} × ${par(S.f)} = k − ${par(c0)}${jo(c0, '이/가')} 돼요. 이 계수가 0이면 계단이 끊겨 해가 하나로 정해지지 않으니 k = ${signed(c0)}${jo(c0, '이에요/예요')}. 더 해 볼 질문: 이 k에서 해가 없는지 무수히 많은지는 무엇으로 가릴까요?`,
+            'k를 그대로 둔 채 계단을 만들어 보면, 맨 아래 식의 z 계수는 k에 대한 어떤 식이 될까요?'));
+        }
+        return list; });
+      }
+    }),
+    306: integerBoss({
+      name: '버튼 두 개로 어디든 가는 탐사 로봇', rounds: 5, sec: 300,
+      story: '나라면 버튼이 두 개뿐인 로봇으로 평면의 어느 곳이든 갈 수 있다고 믿을까요? 탐사 로봇 조종사가 된 여러분이 두 화살표를 늘이고 줄여 더하며, 어디까지 갈 수 있는지 가르는 조건을 직접 찾아보세요.',
+      card: '생성(일차결합) · 두 벡터 u = (u₁, u₂), v = (v₁, v₂)를 실수배해 더한 au + bv 전체를 u, v가 생성하는 공간이라 해요(a, b가 음수면 반대 방향). u₁v₂ − u₂v₁ ≠ 0이면 두 방향이 달라 평면 어디든 갈 수 있고, 점 (p, q) = au + bv의 a, b는 연립방정식 a·u₁ + b·v₁ = p, a·u₂ + b·v₂ = q로 구해요. u₁v₂ − u₂v₁ = 0이면 u, v가 나란해서 원점을 지나는 한 직선 위만 갈 수 있어요. 벡터를 하나 더 보태도 새로 갈 수 있는 곳이 늘지 않으면, 같은 점에 가는 방법만 여러 가지가 돼요.',
+      note: '닿는 점은 좌표평면에 찍고, 닿을 수 있는 점은 보기를 눌러요. 나머지는 정수로 적어요(반대 방향은 음수).',
+      theme: { icon: '🕹️', accent: '#5EEAD4', tint: '#042F2E' },
+      make(k, pick, draw){
+        const press = (name, n) => n > 0 ? `${name} 버튼을 ${n}번` : `${name} 버튼을 반대 방향으로 ${-n}번`;
+        const solveText = (u, v, P) => `${eqn([u[0], v[0]], ['a', 'b'], P[0])}, ${eqn([u[1], v[1]], ['a', 'b'], P[1])}`;
+        const vecs = R => [R(-3, 4), R(-3, 4)];
+        if(k === 0){
+          return from(pick, draw, '306/0', () => { const list = [], R = seeded(3060);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const u = vecs(R), v = vecs(R), a = R(-2, 3), b = R(-2, 3);
+            if(!(u[0] || u[1]) || !(v[0] || v[1]) || parallel(u, v) || !a || !b) continue;
+            const P = [a * u[0] + b * v[0], a * u[1] + b * v[1]];
+            if(P.some(x => Math.abs(x) > 6)) continue;
+            const ans = point(...P);
+            list.push(plane(whole(`탐사 로봇 조종사가 먼저 버튼을 눌러 봐요. u 버튼은 로봇을 ${point(...u)}만큼, v 버튼은 ${point(...v)}만큼 옮겨요. 원점에서 ${press('u', a)}, ${press('v', b)} 누르면 로봇이 닿는 점을 찍으세요.`,
+              ans, `닿는 점은 ${lin([a, b], ['u', 'v'])} = ${signed(a)} × ${point(...u)} + ${par(b)} × ${point(...v)}${joText(point(...v), '이에요/예요')}. 성분끼리 더하면 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: v 버튼을 u의 2배로 바꾸면 로봇이 닿는 곳은 어떤 모양이 될까요?`,
+              '버튼 하나를 한 번 누를 때마다 x좌표와 y좌표가 각각 얼마씩 바뀔까요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '306/1', () => { const list = [], R = seeded(3061);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const p = R(-6, 9), q = R(-6, 9), r = R(-6, 9);
+            if(!p || !q || !r || (q * r) % p || p === r) continue;
+            const kv = q * r / p;
+            list.push(whole(`탐사 로봇 조종사가 버튼이 나란해지는 때를 예상해요. u 버튼은 ${point(p, q)}, v 버튼은 (${signed(r)}, k)만큼 옮겨요. 로봇이 원점을 지나는 한 직선 위만 다니게 되는 k는 얼마인가요?`,
+              kv, `한 직선 위만 다니려면 u, v가 나란해서 u₁v₂ − u₂v₁ = 0이어야 해요. ${par(p)} × k − ${par(q)} × ${par(r)} = 0에서 k = ${signed(kv)}${jo(kv, '이에요/예요')}. 더 해 볼 질문: 그때 로봇이 다니는 직선의 식은 무엇일까요?`,
+              '두 버튼이 나란하다면, 두 벡터의 성분 비는 어떤 관계일까요?'));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '306/2', () => { const list = [], R = seeded(3062);
+          const dirs = [[1, 2], [2, 1], [1, -2], [2, -1], [1, 3], [3, 1], [1, -3], [3, -1], [2, 3], [3, 2], [2, -3], [3, -2]];
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const d = dirs[R(0, dirs.length - 1)], s1 = [1, 2, -1, -2][R(0, 3)], s2 = [3, -3, 2, -2, 4][R(0, 4)], m = [2, 3, 4, 5, -2, -3, -4, -5][R(0, 7)];
+            if(s1 === s2 || m === s1 || m === s2 || m % gcd(Math.abs(s1), Math.abs(s2))) continue;
+            const u = d.map(x => x * s1), v = d.map(x => x * s2), P = d.map(x => x * m);
+            if(P.some(x => Math.abs(x) > 15)) continue;
+            const on = Q => Q[0] * d[1] - Q[1] * d[0] === 0;
+            const cands = [[P[1], P[0]], [-P[1], P[0]], [P[1], -P[0]], [P[0] + 1, P[1] + 1], [P[0] - 1, P[1] + 1], [P[0] + d[1], P[1] + d[0]]]
+              .filter(Q => !on(Q) && Q[0] !== P[0] && Q[1] !== P[1] && Q.every(x => Math.abs(x) <= 15));
+            const ans = point(...P), wrong = [...new Set(cands.map(Q => point(...Q)))].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            list.push(choice(whole(`탐사 로봇 조종사의 두 버튼이 나란해졌어요. u 버튼은 ${point(...u)}, v 버튼은 ${point(...v)}만큼 옮겨요. 두 버튼을 몇 번씩(반대 방향 포함) 눌러 원점에서 닿을 수 있는 점을 고르세요.`,
+              ans, `u와 v는 모두 ${point(...d)}의 실수배라 로봇은 원점을 지나는 직선 ${lin([d[1], -d[0]], ['x', 'y'])} = 0 위만 다녀요. ${ans}${joText(ans, '은/는')} ${signed(m)} × ${point(...d)}${joText(point(...d), '과/와')} 같아서 이 직선 위에 있고, 나머지 보기는 직선 밖이에요. 더 해 볼 질문: 버튼 하나를 바꿔 평면 전체에 닿게 하려면 어떤 벡터가 필요할까요?`,
+              '두 버튼이 나란하면 로봇이 다니는 길은 어떤 모양일까요? 보기의 점이 그 길 위에 있는지 어떻게 확인할까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '306/3', () => { const list = [], R = seeded(3063);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const u = vecs(R), v = vecs(R), a = R(-4, 5), b = R(-4, 5), ask = R(0, 1);
+            if(!(u[0] || u[1]) || !(v[0] || v[1]) || parallel(u, v) || !a || !b || a === b || u.includes(0) && v.includes(0)) continue;
+            const P = [a * u[0] + b * v[0], a * u[1] + b * v[1]];
+            if(P.some(x => Math.abs(x) > 30)) continue;
+            const [name, ans, other] = ask ? ['v', b, `a = ${signed(a)}`] : ['u', a, `b = ${signed(b)}`];
+            list.push(whole(`탐사 로봇 조종사가 목표 지점에 가는 방법을 계산해요. u 버튼은 ${point(...u)}, v 버튼은 ${point(...v)}만큼 옮겨요. 원점에서 ${point(...P)}에 닿으려면 ${name} 버튼을 몇 번 눌러야 하나요? 반대 방향으로 누르는 것은 음수로 적어요.`,
+              ans, `au + bv = ${point(...P)}에서 ${solveText(u, v, P)}${joText(solveText(u, v, P), '이에요/예요')}. 풀면 ${other}, ${ask ? 'b' : 'a'} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: u₁v₂ − u₂v₁이 0이 되도록 v의 성분 하나를 바꾸는 예를 하나 찾아보세요.`,
+              'u를 a번, v를 b번 누른다고 두면 x좌표와 y좌표에서 각각 어떤 식이 나올까요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '306/4', () => { const list = [], R = seeded(3064);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const u = vecs(R), v = vecs(R), w = vecs(R), a = R(-4, 5), b = R(-4, 5), c = [1, 2, 3, -1, -2][R(0, 4)], ask = R(0, 1);
+          if(!(u[0] || u[1]) || !(v[0] || v[1]) || !(w[0] || w[1]) || parallel(u, v) || parallel(u, w) || parallel(v, w) || !a || !b || a === b) continue;
+          const Q = [a * u[0] + b * v[0], a * u[1] + b * v[1]], P = [Q[0] + c * w[0], Q[1] + c * w[1]];
+          if(P.some(x => Math.abs(x) > 30)) continue;
+          const [name, ans, other] = ask ? ['v', b, `a = ${signed(a)}`] : ['u', a, `b = ${signed(b)}`];
+          list.push(whole(`탐사 로봇 조종사가 마지막 실험을 해요. w 버튼이 하나 더 생겨 u 버튼은 ${point(...u)}, v 버튼은 ${point(...v)}, w 버튼은 ${point(...w)}만큼 옮기니, 원점에서 ${point(...P)}에 가는 방법이 여러 가지가 되었어요. 만약 ${press('w', c)} 누르기로 정한다면 ${name} 버튼은 몇 번 눌러야 할까요? 반대 방향으로 누르는 것은 음수로 적어요.`,
+            ans, `w를 ${signed(c)}번 누른 뒤 남은 길은 ${point(...P)} − ${par(c)} × ${point(...w)} = ${point(...Q)}${joText(point(...Q), '이에요/예요')}. au + bv = ${point(...Q)}에서 ${solveText(u, v, Q)}${joText(solveText(u, v, Q), '을/를')} 풀면 ${other}, ${ask ? 'b' : 'a'} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: w를 누르는 횟수를 바꾸면 a와 b는 어떻게 따라 바뀔까요?`,
+            'w를 정한 만큼 먼저 누르면, u와 v로 가야 할 남은 길은 어디까지일까요?'));
+        }
+        return list; });
+      }
+    }),
+    307: integerBoss({
+      name: '원점을 품어야 닫히는 울타리 마을', rounds: 5, sec: 300,
+      story: '나라면 울타리 안의 점을 더하거나 몇 배 해도 늘 울타리 안에 남게 하려면 울타리를 어떻게 칠까요? 울타리 검사관이 된 여러분이 점을 더하고 실수배 해 보며, 부분공간이 되려면 왜 원점을 지나야 하는지 직접 밝혀 보세요.',
+      card: '부분공간 판정 · 평면의 점들의 집합 W가 부분공간이 되려면 W 안의 두 점을 더해도, 어떤 실수를 곱해도 다시 W 안에 있어야 해요(덧셈과 실수배에 닫힘). 0을 곱하면 원점이 나오므로 부분공간은 꼭 원점을 품어요. 직선 y = mx + b는 b = 0일 때만 부분공간이고, 그때 직선 위 두 점의 합과 실수배도 같은 직선 위에 있어요. 평면의 부분공간은 원점 하나, 원점을 지나는 직선, 평면 전체뿐이에요. 덧셈에만 닫힌 집합(예: 반평면)이나 실수배에만 닫힌 집합(예: 두 직선을 합친 것)은 부분공간이 아니에요.',
+      note: '어떤 집합인지는 보기를 누르고, 옮긴 두 점의 합은 좌표평면에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🚧', accent: '#FCD34D', tint: '#3B2A04' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '307/0', () => { const list = [], R = seeded(3070);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const m = R(-3, 4), b = R(-6, 6), x1 = R(-3, 4), c = [2, 3, 4, -2, -3][R(0, 4)];
+            if(!m || !b || !x1) continue;
+            const y1 = m * x1 + b, cx = c * x1, cy = c * y1, ly = m * cx + b, gap = cy - ly;
+            list.push(whole(`울타리 검사관이 먼저 점 하나로 시험해요. 직선 y = ${lineText(m, b)} 위의 점 P = ${point(x1, y1)}${joText(point(x1, y1), '을/를')} ${signed(c)}배 한 점 ${signed(c)}P는, x좌표가 같은 직선 위의 점보다 y좌표가 얼마나 큰가요? 작으면 음수로 적어요.`,
+              gap, `${signed(c)}P = ${point(cx, cy)}이고, 직선 위에서 x = ${signed(cx)}인 점의 y좌표는 ${par(m)} × ${par(cx)} + ${par(b)} = ${signed(ly)}${jo(ly, '이에요/예요')}. 그래서 ${signed(cy)} − ${par(ly)} = ${signed(gap)}${jo(gap, '이에요/예요')}. 더 해 볼 질문: 직선이 원점을 지났다면 이 차이는 얼마였을까요?`,
+              `${signed(c)}P를 먼저 구한 뒤, 같은 x좌표에서 직선의 y좌표를 따로 구해 견주면 어떨까요?`));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const kinds = [['sub', '더하기와 실수배에 모두 닫혀 있는(부분공간인) 집합을'], ['add', '두 점을 더하면 늘 안에 남지만, 실수배 하면 밖으로 나갈 수 있는 집합을'], ['mul', '실수배 하면 늘 안에 남지만, 두 점을 더하면 밖으로 나갈 수 있는 집합을']];
+          const kind = pick(kinds);
+          return from(pick, draw, `307/1/${kind[0]}`, () => { const list = [], R = seeded(3071 + kinds.indexOf(kind));
+          for(let t = 0; t < 3000 && list.length < 200; t++){
+            const m = [2, 3, 4, 5, -2, -3, -4][R(0, 6)], n = [2, 3, 4, 5, -2, -3, -4][R(0, 6)], b = [1, 2, 3, -1, -2, -3][R(0, 5)], p = R(2, 6), q = R(2, 7);
+            if(m === n) continue;
+            const sets = {
+              sub: [`y = ${lineText(m, 0)}인 점 전체`, `${lin([p, -q], ['x', 'y'])} = 0인 점 전체`][R(0, 1)],
+              add: [`x ≥ 0이고 y ≥ 0인 점 전체`, `y ≥ ${lineText(m, 0)}인 점 전체`, `x ≥ 0인 점 전체`][R(0, 2)],
+              mul: [`xy = 0인 점 전체`, `y = ${lineText(m, 0)} 또는 y = ${lineText(n, 0)}인 점 전체`][R(0, 1)],
+              none: [`y = ${lineText(m, b)}인 점 전체`, `y = x²인 점 전체`, `${lin([p, q], ['x', 'y'])} = ${q * Math.abs(b) + p}인 점 전체`][R(0, 2)] };
+            const why = { sub: '원점을 지나는 직선이라 두 점의 합과 실수배가 모두 같은 직선 위에 있어요',
+              add: '두 점을 더해도 조건을 지키지만 −1을 곱하면 조건이 깨지는 점이 있어요',
+              mul: '실수를 곱해도 조건을 지키지만 (1, 0)과 (0, 1)처럼 서로 다른 쪽의 두 점을 더하면 밖으로 나가요',
+              none: '원점을 품지 않거나 굽어 있어 더하기에도 실수배에도 닫혀 있지 않아요' };
+            if(kind[0] === 'mul' && sets.mul.startsWith('y =')) why.mul = '실수를 곱해도 같은 직선에 남지만 두 직선 위의 점을 하나씩 더하면 밖으로 나가요';
+            const ans = sets[kind[0]], others = ['sub', 'add', 'mul', 'none'].filter(x => x !== kind[0]);
+            const shown = shuffle(Object.values(sets), R).map(x => `«${x}»`).join(', ');
+            list.push(choice(whole(`울타리 검사관이 네 울타리 ${shown}${joText('»', '을/를')} 놓고 점을 더하거나 몇 배 해 보기 전에 예상해요. 이 가운데 ${kind[1]} 고르세요.`,
+              ans, `${ans}${joText(ans, '은/는')} ${why[kind[0]]}. 나머지는 ${others.map((o, j) => `«${sets[o]}»${joText(sets[o], '은/는')} ${{ sub: '두 가지에 모두 닫혀 있', add: '덧셈에만 닫혀 있', mul: '실수배에만 닫혀 있', none: '어느 쪽에도 닫혀 있지 않' }[o]}${j < 2 ? '고' : o === 'none' ? '아요' : '어요'}`).join(', ')}. 더 해 볼 질문: 평면에서 부분공간이 되는 집합은 어떤 모양들뿐일까요?`,
+              '어떤 집합이 «닫혀 있지 않다»는 것을 보이려면 무엇을 찾으면 될까요?'), Object.values(sets)));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '307/2', () => { const list = [], R = seeded(3072);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const m = R(-4, 4), b = R(-8, 8), x1 = R(-4, 3), d = R(1, 4);
+            if(!m || !b) continue;
+            const x2 = x1 + d, y1 = m * x1 + b, y2 = m * x2 + b, ans = -b;
+            if(!x1 || Math.abs(y1) > 20 || Math.abs(y2) > 20) continue;
+            list.push(whole(`울타리 검사관이 앞에서 본 «원점» 조건으로 울타리를 고쳐요. 두 점 ${point(x1, y1)}, ${point(x2, y2)}${joText(point(x2, y2), '을/를')} 지나는 직선 울타리를 위아래로만 평행이동해 부분공간으로 만들려면, 위로 몇 칸 옮겨야 하나요? 아래로 옮기면 음수로 적어요.`,
+              ans, `기울기는 (${signed(y2)} − ${par(y1)}) ÷ (${signed(x2)} − ${par(x1)}) = ${signed(m)}이고 y절편은 ${signed(y1)} − ${par(m)} × ${par(x1)} = ${signed(b)}${jo(b, '이에요/예요')}. 원점을 지나게 하려면 y절편을 0으로 만들어야 하니 ${signed(ans)}칸 옮겨요. 더 해 볼 질문: 옆으로만 옮겨 원점을 지나게 하려면 오른쪽과 왼쪽 가운데 어느 쪽으로 가야 할지 먼저 예상해 보세요.`,
+              '부분공간이 되려면 직선이 꼭 지나야 하는 점은 어디일까요? 지금 직선은 그 점에서 위아래로 얼마나 떨어져 있을까요?', '칸'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '307/3', () => { const list = [], R = seeded(3073);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const m = R(-3, 3), b = R(-5, 5), x1 = R(-3, 3), x2 = R(-3, 3);
+            if(!m || !b || !x1 || !x2 || x1 === x2 || !(x1 + x2)) continue;
+            const P = [x1, m * x1 + b], Q = [x2, m * x2 + b], P1 = [x1, m * x1], Q1 = [x2, m * x2], S = [x1 + x2, m * (x1 + x2)];
+            if(S.some(v => Math.abs(v) > 6) || [P, Q].some(p => Math.abs(p[1]) > 12)) continue;
+            const ans = point(...S);
+            list.push(plane(whole(`울타리 검사관이 고친 울타리로 규칙을 확인해요. 직선 y = ${lineText(m, b)} 위의 두 점 P = ${point(...P)}, Q = ${point(...Q)}${joText(point(...Q), '을/를')} 직선과 함께 ${b > 0 ? '아래로' : '위로'} ${Math.abs(b)}칸 옮긴 점을 P', Q'라 해요. P' + Q'를 좌표평면에 찍으세요.`,
+              ans, `P' = ${point(...P1)}, Q' = ${point(...Q1)}${joText(point(...Q1), '이라서/라서')} P' + Q' = ${ans}${joText(ans, '이에요/예요')}. 이 점은 옮긴 직선 y = ${lineText(m, 0)} 위에 있지만, 옮기기 전 P + Q = ${point(P[0] + Q[0], P[1] + Q[1])}${joText(point(P[0] + Q[0], P[1] + Q[1]), '은/는')} 원래 직선 밖이에요. 더 해 볼 질문: 3P'의 좌표는 얼마이고, 옮긴 직선의 식으로 그 점에 대해 무엇을 알 수 있을까요?`,
+              '옮긴 뒤 P\'와 Q\'의 y좌표는 각각 얼마일까요? 두 점을 더하면 성분마다 어떻게 될까요?')));
+          }
+          return list; });
+        }
+        return from(pick, draw, '307/4', () => { const list = [], R = seeded(3074);
+        for(let t = 0; t < 20000 && list.length < 240; t++){
+          const m = () => [6, 7, 8, 9, -6, -7, -8, -9][R(0, 7)], cc = () => R(6, 12);
+          const subs = [() => `y = ${lineText(m(), 0)}`, () => `${lin([cc(), -cc()], ['x', 'y'])} = 0`, () => '원점 하나뿐인 집합', () => '평면 전체',
+            () => { const p = [R(6, 9), R(6, 9)], s = [-1, 2][R(0, 1)]; return `두 점 ${point(...p)}, ${point(p[0] * s, p[1] * s)}${joText(point(p[0] * s, p[1] * s), '을/를')} 지나는 직선`; }];
+          const nons = [() => `y = ${lineText(m(), cc())}`, () => `${lin([cc(), cc()], ['x', 'y'])} = ${cc()}`, () => 'x ≥ 0인 점 전체', () => 'xy = 0인 점 전체', () => 'y = x²인 점 전체',
+            () => { const p = [R(6, 9), R(6, 9)], q = [R(6, 12), R(6, 12)]; return p[0] * q[1] === p[1] * q[0] ? 'y = x²인 점 전체' : `두 점 ${point(...p)}, ${point(...q)}${joText(point(...q), '을/를')} 지나는 직선`; }];
+          const nSub = R(2, 5), rows = [...sample(subs, nSub, R).map(f => [f(), true]), ...sample(nons, 6 - nSub, R).map(f => [f(), false])];
+          const mixed = shuffle(rows, R);
+          if(new Set(mixed.map(r => r[0])).size < 6) continue;
+          const names = ['가', '나', '다', '라', '마', '바'], yes = names.filter((_, i) => mixed[i][1]), no = names.filter((_, i) => !mixed[i][1]);
+          const tb = table('여섯 집합', ['이름', '집합'], mixed.map((r, i) => [names[i], r[0]]));
+          list.push(whole(`울타리 검사관이 마지막 실험을 해요. 만약 직선이 아닌 울타리까지 넓힌다면 부분공간은 몇 개일까요?${tb}여섯 집합 가운데 부분공간인 것은 모두 몇 개인가요?`,
+            nSub, `원점을 품고 더하기 · 실수배에 모두 닫힌 것은 ${yes.join(', ')}${joText(yes.join(', '), '이에요/예요')}. ${no.join(', ')}${joText(no.join(', '), '은/는')} 원점을 지나지 않거나 더하기나 실수배에서 밖으로 나가는 점이 있어, 부분공간은 모두 ${nSub}개예요. 더 해 볼 질문: y = x 위의 (1, 1)과 y = −x 위의 (1, −1)을 더한 점이 두 직선 위에 있는지 확인해 보세요.`,
+            '집합마다 원점이 들어 있는지부터 보고, 들어 있다면 두 점의 합과 실수배를 시험해 보면 어떨까요?', '개'));
+        }
+        return list; });
+      }
+    }),
+    308: integerBoss({
+      name: '많이 모아도 방향은 몇 가지뿐인 화살통', rounds: 5, sec: 300,
+      story: '나라면 화살표를 하나 더 모으면 갈 수 있는 곳도 늘 넓어진다고 생각할까요? 화살표 수집가가 된 여러분이 화살표를 넣고 빼 보며, 차원이 화살표의 개수가 아니라 무엇을 세는지 직접 찾아보세요.',
+      card: '일차독립과 차원 · 벡터들 가운데 어느 하나도 나머지의 일차결합(실수배의 합)으로 만들 수 없으면 일차독립이에요. 평면 벡터 두 개는 u₁v₂ − u₂v₁ ≠ 0일 때 일차독립이고, 서로 실수배인 벡터는 같은 방향(원점을 지나는 같은 직선)이에요. 차원은 일차독립인 벡터를 가장 많이 고른 개수라서, 평면에서는 벡터를 몇 개 넣어도 2를 넘지 못하고 모두 한 직선 위면 1이에요. 공간에서 u, v가 나란하지 않을 때 w = au + bv로 쓸 수 있으면 세 벡터는 한 평면 위에 놓여 차원이 2이고, 이때 a, b는 두 성분으로 구한 뒤 나머지 성분이 맞는지 확인해요.',
+      note: '차원이 맞는 묶음은 보기를 누르고, 만든 화살표는 좌표평면에 찍어요. 나머지는 정수로 적어요.',
+      theme: { icon: '🖍️', accent: '#FDA4AF', tint: '#4C0519' },
+      make(k, pick, draw){
+        const dirs = [[1, 0], [0, 1], [1, 1], [1, -1], [1, 2], [2, 1], [1, -2], [2, -1], [1, 3], [3, 1], [2, 3], [3, 2], [3, -1], [1, -3]];
+        if(k === 0){
+          return from(pick, draw, '308/0', () => { const list = [], R = seeded(3080);
+          for(let t = 0; t < 20000 && list.length < 240; t++){
+            const nd = R(2, 5), ds = sample(dirs, nd, R), owner = [...range(0, nd - 1), ...[0, 1, 2, 3, 4, 5].slice(nd).map(() => R(0, nd - 1))];
+            const vs = shuffle(owner, R).map(i => { const s = [1, 2, 3, 4, -1, -2, -3][R(0, 6)]; return { i, v: ds[i].map(x => x * s || 0) }; });
+            if(vs.some(o => o.v.some(x => Math.abs(x) > 12)) || new Set(vs.map(o => point(...o.v))).size < 6) continue;
+            const tb = table('모은 화살표 여섯 개', ['화살표', '성분'], vs.map((o, j) => [circled[j], point(...o.v)]));
+            const groups = range(0, nd - 1).map(i => vs.map((o, j) => o.i === i ? circled[j] : '').filter(Boolean).join(' · '));
+            list.push(whole(`화살표 수집가가 화살표 여섯 개를 모아 먼저 살펴봐요.${tb}서로의 실수배가 아닌 방향(원점을 지나는 직선)은 모두 몇 가지인가요?`,
+              nd, `서로 실수배인 것끼리 묶으면 ${groups.join(' / ')}${joText(groups[nd - 1], '으로/로')} 방향은 ${nd}가지예요. 그래도 평면에서 갈 수 있는 곳은 평면 전체라서 차원은 2예요. 더 해 볼 질문: 방향이 몇 가지여야 차원이 1이 될까요?`,
+              '두 화살표가 원점을 지나는 같은 직선 위에 있는지 무엇으로 알아볼 수 있을까요?', '가지'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const targets = ['1', '2'], target = pick(targets), one = target === '1';
+          return from(pick, draw, verdictKey('308/1', targets, target), () => { const list = [], R = seeded(3081 + Number(target));
+          const dirs = [[1, 2], [2, 1], [1, -2], [2, -1], [1, 3], [3, 1], [1, -3], [3, -1], [2, 3], [3, 2], [2, -3], [3, -2], [1, 1], [1, -1]];
+          const fmt = s => s.map(v => point(...v)).join(' · ');
+          const colSet = d => { const ms = sample([1, 2, 3, -1, -2, -3], 3, R); return ms.map(m => d.map(x => x * m || 0)); };
+          const trap = d => { const s = colSet(d), i = R(0, 2), j = R(0, 1), t = s[i].slice(); t[j] += [1, -1][R(0, 1)]; s[i] = t; return s; };
+          const mixed = () => { const [d, e] = sample(dirs, 2, R); const s = [d.map(x => x * [1, 2, -1][R(0, 2)]), e.map(x => x * [1, 2, -1][R(0, 2)]), d.map(x => x * [-2, 3][R(0, 1)])]; return shuffle(s, R); };
+          const rank1 = s => s.every(v => v[0] * s[0][1] - v[1] * s[0][0] === 0);
+          for(let t = 0; t < 20000 && list.length < 200; t++){
+            const d = dirs[R(0, dirs.length - 1)];
+            if(!d[0] || !d[1]) continue;
+            let sets;
+            if(one) sets = [colSet(d), trap(dirs[R(0, dirs.length - 1)]), trap(dirs[R(0, dirs.length - 1)]), mixed()];
+            else sets = [trap(d), ...sample(dirs.filter(x => x !== d), 3, R).map(colSet)];
+            if(sets.some(s => s.some(v => v.some(x => Math.abs(x) > 9) || v.every(x => !x)))) continue;
+            if(sets.filter(rank1).length !== (one ? 1 : 3) || rank1(sets[0]) !== one) continue;
+            if(!one && sets.slice(1).some(s => !s[0][0] || !s[0][1])) continue;
+            const strs = sets.map(fmt);
+            if(new Set(strs).size < 4 || sets.some(s => new Set(s.map(v => point(...v))).size < 3)) continue;
+            const ans = strs[0], base = sets[0];
+            const pair = !one ? (() => { for(const a of base) for(const b of base) if(a[0] * b[1] - a[1] * b[0]) return [a, b]; })() : null;
+            const why = one
+              ? `«${ans}»${joText(ans, '은/는')} 모두 ${point(...d)}의 실수배라 한 직선 위에 있어 차원이 1이에요. 나머지 묶음에는 서로 실수배가 아닌 화살표가 있어 평면 전체로 갈 수 있으니 차원이 2예요. 더 해 볼 질문: 이 묶음의 화살표 하나를 (1, 0)으로 바꾸면 차원은 몇이 될까요?`
+              : `«${ans}»에는 서로 실수배가 아닌 ${point(...pair[0])}, ${point(...pair[1])}${joText(point(...pair[1]), '이/가')} 있어 평면 전체로 갈 수 있으니 차원이 2예요. 나머지 묶음은 화살표가 모두 한 방향의 실수배라 차원이 1이에요. 더 해 볼 질문: 나머지 묶음 가운데 하나에 (0, 1)을 넣으면 차원은 몇이 될까요?`;
+            const shown = shuffle(strs, R).map((s, n) => `${circled[n]} ${s}`).join(', ');
+            list.push(choice(whole(`화살표 수집가가 화살표를 셋씩 묶어 네 묶음 ${shown}${joText(shown, '을/를')} 만들었어요. 묶음마다 화살표를 늘이고 줄여 더하면 어디까지 갈 수 있을지 예상해, ${one ? '한 직선 위에서만 움직이는(차원이 1인)' : '평면 전체로 갈 수 있는(차원이 2인)'} 묶음을 고르세요.`,
+              ans, why, '세 화살표가 모두 한 직선 위에 있으려면 화살표들 사이에 어떤 관계가 있어야 할까요?'), strs));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '308/2', () => { const list = [], R = seeded(3082);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const u = [R(-3, 3), R(-3, 3)], v = [R(-6, 6), R(-6, 6)], axis = R(0, 1);
+            if(!u[axis] || !u[1 - axis] || v[axis] % u[axis] || parallel(u, v)) continue;
+            const tt = -v[axis] / u[axis], w = u.map(x => x * tt || 0), sumv = [v[0] + w[0], v[1] + w[1]];
+            if(!tt || w.some(x => Math.abs(x) > 6) || !sumv[1 - axis]) continue;
+            const ans = point(...w), comp = axis ? 'y' : 'x';
+            list.push(plane(whole(`화살표 수집가가 조건에 맞는 화살표를 직접 만들어요. u = ${point(...u)}${joText(point(...u), '과/와')} 나란한 화살표 w를 골라 v = ${point(...v)}에 더했더니 v + w가 ${axis ? 'x축' : 'y축'} 위에 놓였어요. w를 좌표평면에 찍으세요.`,
+              ans, `w = t × ${point(...u)}로 두면 v + w의 ${comp} 성분은 ${lin([v[axis], u[axis]], ['', 't'])} = 0이라 t = ${signed(tt)}${jo(tt, '이에요/예요')}. 그래서 w = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: u와 나란하지 않아도 된다면 이런 화살표 w는 몇 개나 있을까요?`,
+              'u와 나란하다는 것을 식으로 쓰면 w는 어떤 꼴일까요? 축 위에 놓이려면 어느 성분이 0이어야 할까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '308/3', () => { const list = [], R = seeded(3083);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const p = R(-4, 5), q = R(-4, 5), r = R(-3, 3), x0 = R(-4, 5), y0 = R(-4, 5);
+            if(!p || !q || !r || !y0) continue;
+            const a = x0 - r * y0, kv = a * p + y0 * q;
+            if(!a || !kv || Math.abs(a) > 12) continue;
+            list.push(whole(`화살표 수집가가 규칙을 공간으로 넓혀 봐요. 세 화살표 u = ${point(1, 0, p)}, v = ${point(r, 1, q)}, w = (${signed(x0)}, ${signed(y0)}, k)가 한 평면 위에 놓여 차원이 3이 아니게 되는 k는 얼마인가요?`,
+              kv, `u, v는 나란하지 않으니 w = au + bv여야 해요. 둘째 성분에서 b = ${signed(y0)}, 첫째 성분 a + ${par(r)} × ${par(y0)} = ${signed(x0)}에서 a = ${signed(a)}, 셋째 성분은 k = ${par(a)} × ${par(p)} + ${par(y0)} × ${par(q)} = ${signed(kv)}${jo(kv, '이에요/예요')}. 더 해 볼 질문: k가 이 값보다 1 크면 세 화살표의 차원이 몇이 될지 먼저 예상한 뒤 따져 보세요.`,
+              'w가 u, v와 한 평면 위에 있다는 것을 식으로 쓰면 모르는 수는 무엇무엇일까요? 그중 어느 것이 가장 먼저 정해질까요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '308/4', () => { const list = [], R = seeded(3084);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const u = [R(-3, 4), R(-3, 4), R(-3, 4)], v = [R(-3, 4), R(-3, 4), R(-3, 4)], a = R(-3, 3), b = R(-3, 3);
+          const det = u[0] * v[1] - u[1] * v[0];
+          if(!a || !b || !det || Math.abs(det) === 1 && (u[0] * u[1] === 0 || v[0] * v[1] === 0) || u.filter(x => x).length < 2 || v.filter(x => x).length < 2) continue;
+          const w1 = a * u[0] + b * v[0], w2 = a * u[1] + b * v[1], kv = a * u[2] + b * v[2];
+          if(!w1 || !w2 || Math.abs(w1) > 15 || Math.abs(w2) > 15) continue;
+          const sys = `${eqn([u[0], v[0]], ['a', 'b'], w1)}, ${eqn([u[1], v[1]], ['a', 'b'], w2)}`;
+          list.push(whole(`화살표 수집가가 마지막 실험을 해요. 만약 u = ${point(...u)}, v = ${point(...v)}처럼 둘 다 비스듬히 놓여 성분을 바로 읽을 수 없다면, w = (${signed(w1)}, ${signed(w2)}, k)가 이 둘과 한 평면 위에 놓이는 k는 얼마일까요?`,
+            kv, `w = au + bv의 첫째 · 둘째 성분에서 ${sys}${joText(sys, '을/를')} 풀면 a = ${signed(a)}, b = ${signed(b)}${jo(b, '이에요/예요')}. 셋째 성분은 k = ${par(a)} × ${par(u[2])} + ${par(b)} × ${par(v[2])} = ${signed(kv)}${jo(kv, '이에요/예요')}. 더 해 볼 질문: u와 v가 나란했다면 이 방법은 어디서 막힐까요?`,
+            '앞 문항과 견줘 이번에 막히는 곳은 어디일까요? 그 막힘을 풀려면 식이 몇 개 필요할까요?'));
+        }
+        return list; });
+      }
+    }),
+    309: integerBoss({
+      name: '자를 바꾸면 수가 바뀌는 측량 사무소', rounds: 5, sec: 330,
+      story: '나라면 같은 점을 다른 자로 재면 좌표가 달라진다는 말을 어떻게 확인할까요? 측량사가 된 여러분이 눈금과 방향이 다른 자(기저)로 점을 읽어 보며, 좌표가 점이 아니라 자에 달린 값이라는 것을 직접 밝혀 보세요.',
+      card: '기저와 좌표 · 두 벡터 e₁, e₂가 일차독립이면 평면의 기저가 되고, 모든 점 P를 P = s·e₁ + t·e₂로 꼭 한 가지로 나타낼 수 있어요. 이때 (s, t)를 그 기저에 대한 P의 좌표라 해요. 기저 좌표 (s, t)를 원래 좌표로 바꾸려면 s·e₁ + t·e₂를 계산하고, 원래 좌표를 기저 좌표로 바꾸려면 성분마다 세운 연립방정식을 풀어요. 기저 벡터를 c배 늘이면 그 좌표는 c분의 1배가 돼요. e₁, e₂가 나란하면 기저가 아니에요.',
+      note: '원래 점은 좌표평면에 찍고, 기저는 보기를 눌러요. 나머지는 정수로 적어요.',
+      theme: { icon: '📌', accent: '#FCA5A5', tint: '#450A0A' },
+      make(k, pick, draw){
+        const which = ['첫째', '둘째'];
+        const basis = (e1, e2) => `e₁ = ${point(...e1)}, e₂ = ${point(...e2)}`;
+        if(k === 0){
+          return from(pick, draw, '309/0', () => { const list = [], R = seeded(3090);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const p = [2, 3, 4, 5, -2, -3][R(0, 5)], q = [2, 3, 4, 5, -2][R(0, 4)], s = R(-5, 6), u = R(-5, 6), i = R(0, 1);
+            if(!s || !u || s === u) continue;
+            const P = [s * p, u * q], ans = i ? u : s;
+            list.push(whole(`측량사가 먼저 눈금이 다른 자로 재 봐요. 가로 자 e₁ = ${point(p, 0)}, 세로 자 e₂ = ${point(0, q)}${joText(point(0, q), '으로/로')} 점 P = ${point(...P)}${joText(point(...P), '을/를')} 읽으면 ${which[i]} 좌표는 얼마인가요?`,
+              ans, `P = s·e₁ + t·e₂ = (${lin([p], ['s'])}, ${lin([q], ['t'])})라서 ${lin([p], ['s'])} = ${signed(P[0])}, ${lin([q], ['t'])} = ${signed(P[1])}${jo(P[1], '이에요/예요')}. 그래서 ${which[i]} 좌표는 ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: 자의 눈금을 2배로 늘리면 읽는 값은 어떻게 될까요?`,
+              '가로 자 한 눈금이 몇 칸이라면, P의 x좌표는 그 눈금 몇 개일까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '309/1', () => { const list = [], R = seeded(3091);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const e1 = [R(-2, 3), R(-2, 3)], e2 = [R(-2, 3), R(-2, 3)], s = R(-3, 3), u = R(-3, 3);
+            if(!(e1[0] || e1[1]) || !(e2[0] || e2[1]) || parallel(e1, e2) || !s || !u || s === u) continue;
+            const P = [s * e1[0] + u * e2[0], s * e1[1] + u * e2[1]];
+            if(P.some(x => Math.abs(x) > 6)) continue;
+            const ans = point(...P);
+            list.push(plane(whole(`측량사가 새 자로 읽은 좌표가 원래 어느 점일지 예상해요. 기저 ${basis(e1, e2)}${joText(point(...e2), '으로/로')} 읽은 좌표가 (${signed(s)}, ${signed(u)})인 점을 원래 좌표평면에 찍으세요.`,
+              ans, `좌표 (${signed(s)}, ${signed(u)})${joText(point(s, u), '은/는')} ${lin([s, u], ['e₁', 'e₂'])}라는 뜻이에요. ${signed(s)} × ${point(...e1)} + ${par(u)} × ${point(...e2)} = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 원래 좌표와 새 좌표가 같아지는 기저는 무엇일까요?`,
+              '새 자의 좌표 (s, t)는 e₁을 몇 번, e₂를 몇 번 간다는 뜻일까요?')));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '309/2', () => { const list = [], R = seeded(3092);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const e1 = [R(-3, 4), R(-3, 4)], e2 = [R(-3, 4), R(-3, 4)], s = R(-4, 5), u = R(-4, 5), i = R(0, 1);
+            if(e1.includes(0) || e2.includes(0) || parallel(e1, e2) || !s || !u || s === u) continue;
+            const P = [s * e1[0] + u * e2[0], s * e1[1] + u * e2[1]], ans = i ? u : s;
+            if(P.some(x => Math.abs(x) > 30)) continue;
+            const sys = `${eqn([e1[0], e2[0]], ['s', 't'], P[0])}, ${eqn([e1[1], e2[1]], ['s', 't'], P[1])}`;
+            list.push(whole(`측량사가 이번에는 거꾸로, 원래 좌표를 새 자의 좌표로 바꿔 확인해요. 기저 ${basis(e1, e2)}에서 점 P = ${point(...P)}의 ${which[i]} 좌표는 얼마인가요?`,
+              ans, `P = s·e₁ + t·e₂에서 ${sys}${joText(sys, '이에요/예요')}. 풀면 ${i ? `s = ${signed(s)}, t` : `t = ${signed(u)}, s`} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: e₁, e₂가 나란하면 이 연립방정식은 어떻게 될까요?`,
+              '모르는 좌표가 두 개라면, P에서 얻을 수 있는 조건은 몇 개일까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '309/3', () => { const list = [], R = seeded(3093);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const e1 = [R(-2, 3), R(-2, 3)], e2 = [R(-2, 3), R(-2, 3)], s = R(-3, 3), u = R(-3, 3);
+            if(!(e1[0] || e1[1]) || !(e2[0] || e2[1]) || parallel(e1, e2) || !s || !u || Math.abs(s) === Math.abs(u)) continue;
+            const P = [s * e1[0] + u * e2[0], s * e1[1] + u * e2[1]], gives = (a, b) => [s * a[0] + u * b[0], s * a[1] + u * b[1]];
+            const cands = [[e2, e1], [e1.map(x => -x || 0), e2.map(x => -x || 0)], [[e1[1], e1[0]], [e2[1], e2[0]]], [[e1[0] + 1, e1[1]], [e2[0], e2[1] + 1]], [[e1[0], e1[1] + 1], [e2[0] + 1, e2[1]]]]
+              .filter(([a, b]) => (a[0] || a[1]) && (b[0] || b[1]) && !parallel(a, b) && point(...gives(a, b)) !== point(...P) && point(...a) !== point(...e1) && point(...b) !== point(...e2));
+            const ans = basis(e1, e2), wrong = [...new Set(cands.map(([a, b]) => basis(a, b)))].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            list.push(choice(whole(`측량사가 규칙을 찾아요. 점 P = ${point(...P)}의 좌표가 (${signed(s)}, ${signed(u)})${joText(point(s, u), '으로/로')} 읽히는 기저를 고르세요.`,
+              ans, `${ans}${joText(ans, '으로/로')} 계산하면 ${signed(s)} × ${point(...e1)} + ${par(u)} × ${point(...e2)} = ${point(...P)}${joText(point(...P), '이에요/예요')}. 다른 보기로 같은 계산을 하면 P가 나오지 않아요. 더 해 볼 질문: e₁을 2배로 늘린 기저로 읽으면 P의 첫째 좌표는 얼마가 될까요?`,
+              '좌표가 (s, t)로 읽힌다는 말은 기저에 대해 무엇을 뜻할까요? 그 뜻으로 보기를 어떻게 시험할 수 있을까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        return from(pick, draw, '309/4', () => { const list = [], R = seeded(3094);
+        for(let t = 0; t < 30000 && list.length < 240; t++){
+          const b1 = [R(-2, 3), R(-2, 3)], b2 = [R(-2, 3), R(-2, 3)], c1 = [R(-2, 3), R(-2, 3)], c2 = [R(-2, 3), R(-2, 3)], s = R(-3, 3), u = R(-3, 3);
+          if([b1, b2, c1, c2].some(v => !(v[0] || v[1])) || parallel(b1, b2) || parallel(c1, c2) || !s || !u) continue;
+          const P = [s * b1[0] + u * b2[0], s * b1[1] + u * b2[1]], D = c1[0] * c2[1] - c1[1] * c2[0];
+          const x = (P[0] * c2[1] - P[1] * c2[0]) / D, y = (c1[0] * P[1] - c1[1] * P[0]) / D;
+          if(!Number.isInteger(x) || !Number.isInteger(y) || !x || !y || x === s || point(...c1) === point(...b1)) continue;
+          const sys = `${eqn([c1[0], c2[0]], ['s', 't'], P[0])}, ${eqn([c1[1], c2[1]], ['s', 't'], P[1])}`;
+          list.push(whole(`측량사가 마지막 실험을 해요. 만약 다른 측량사의 자로 다시 읽는다면 좌표는 어떻게 바뀔까요? 기저 b₁ = ${point(...b1)}, b₂ = ${point(...b2)}${joText(point(...b2), '으로/로')} 읽은 좌표가 (${signed(s)}, ${signed(u)})인 점을 기저 c₁ = ${point(...c1)}, c₂ = ${point(...c2)}${joText(point(...c2), '으로/로')} 읽으면 첫째 좌표는 얼마인가요?`,
+            x, `원래 좌표는 ${signed(s)} × ${point(...b1)} + ${par(u)} × ${point(...b2)} = ${point(...P)}${joText(point(...P), '이에요/예요')}. P = s·c₁ + t·c₂에서 ${sys}${joText(sys, '을/를')} 풀면 t = ${signed(y)}, s = ${signed(x)}${jo(x, '이에요/예요')}. 더 해 볼 질문: b₁ 자체를 기저 c₁, c₂로 읽으면 좌표가 얼마일까요?`,
+            '두 자 사이를 바로 건너기 어렵다면, 먼저 원래 좌표로 돌아가 보면 어떨까요?'));
+        }
+        return list; });
+      }
+    }),
+    310: integerBoss({
+      name: '순서 바꾸면 딴판 되는 사진 편집기', rounds: 5, sec: 300,
+      story: '나라면 사진을 돌린 다음 늘이는 것과 늘인 다음 돌리는 것이 같다고 생각할까요? 사진 편집 앱 개발자가 된 여러분이 효과를 행렬로 이어 붙여 보며, 순서가 결과를 바꾸는지 직접 확인해 보세요.',
+      card: '선형변환과 합성 · 점 (x, y)에 행렬 [a b ; c d]를 곱하면 (ax + by, cx + dy)로 가요. 원점을 중심으로 시계 반대 방향 90° 회전은 [0 −1 ; 1 0], 가로 k배 늘이기는 [k 0 ; 0 1], 세로 k배 늘이기는 [1 0 ; 0 k], 가로 전단(x에 y의 h배 더하기)은 [1 h ; 0 1], x축 대칭은 [1 0 ; 0 −1]이에요. A를 한 뒤 B를 하면 합성변환의 행렬은 BA(나중 것이 왼쪽)이고, [a b ; c d][e f ; g h] = [ae + bg  af + bh ; ce + dg  cf + dh]예요. 행렬의 곱은 순서를 바꾸면 보통 달라지지만, 넓이 배율은 det(BA) = det B × det A라 순서와 상관없어요.',
+      note: '바뀐 점은 좌표평면에 찍고, 합성 행렬은 보기를 눌러요. 나머지는 정수로 적어요.',
+      theme: { icon: '🪞', accent: '#93C5FD', tint: '#172554' },
+      make(k, pick, draw){
+        const T = {
+          rot: () => ({ name: '시계 반대 방향 90° 회전', m: [0, -1, 1, 0] }),
+          sx: v => ({ name: `가로 ${v}배 늘이기`, m: [v, 0, 0, 1] }),
+          sy: v => ({ name: `세로 ${v}배 늘이기`, m: [1, 0, 0, v] }),
+          hx: v => ({ name: `가로 전단(x에 y의 ${signed(v)}배 더하기)`, m: [1, v, 0, 1] }),
+          fx: () => ({ name: 'x축 대칭', m: [1, 0, 0, -1] })
+        };
+        const anyT = R => { const v = [2, 3, -1, -2][R(0, 3)], c = R(0, 4); return [T.rot(), T.sx(Math.abs(v) + (v < 0 ? 0 : 0) || 2), T.sy([2, 3][R(0, 1)]), T.hx(v), T.fx()][c]; };
+        const ap = (m, P) => [m[0] * P[0] + m[1] * P[1], m[2] * P[0] + m[3] * P[1]];
+        const mm = (B, A) => [B[0] * A[0] + B[1] * A[2], B[0] * A[1] + B[1] * A[3], B[2] * A[0] + B[3] * A[2], B[2] * A[1] + B[3] * A[3]];
+        const M = m => mat(...m);
+        if(k === 0){
+          return from(pick, draw, '310/0', () => { const list = [], R = seeded(3100);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const tr = anyT(R), P = [R(-3, 3), R(-3, 3)];
+            if(!P[0] || !P[1]) continue;
+            const Q = ap(tr.m, P), ans = point(...Q);
+            if(Q.some(x => Math.abs(x) > 6) || ans === point(...P)) continue;
+            list.push(plane(whole(`사진 편집 앱 개발자가 먼저 효과 하나를 시험해요. 점 P = ${point(...P)}에 «${tr.name}»(행렬 ${M(tr.m)})${joText(tr.name, '을/를')} 적용한 점을 좌표평면에 찍으세요.`,
+              ans, `행렬을 곱하면 (${signed(tr.m[0])} × ${par(P[0])} + ${par(tr.m[1])} × ${par(P[1])}, ${signed(tr.m[2])} × ${par(P[0])} + ${par(tr.m[3])} × ${par(P[1])}) = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 이 효과를 두 번 이어서 하면 P는 어디로 갈까요?`,
+              '행렬의 첫째 줄은 새 x좌표, 둘째 줄은 새 y좌표를 만든다면 각각 어떻게 계산할까요?')));
+          }
+          return list; });
+        }
+        const pair = R => { let A, B; do { A = anyT(R); B = anyT(R); } while(A.name === B.name || M(mm(B.m, A.m)) === M(mm(A.m, B.m))); return [A, B]; };
+        const pos = [['첫째 행 첫째 열', 0], ['첫째 행 둘째 열', 1], ['둘째 행 첫째 열', 2], ['둘째 행 둘째 열', 3]];
+        if(k === 1){
+          return from(pick, draw, '310/1', () => { const list = [], R = seeded(3101);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const [A, B] = pair(R), BA = mm(B.m, A.m), [pn, j] = pos[R(0, 3)], r = j >> 1, c = j & 1;
+            const ans = BA[j];
+            list.push(whole(`사진 편집 앱 개발자가 효과 두 개를 이어 붙여요. 먼저 «${A.name}»(A = ${M(A.m)})${joText(A.name, '을/를')} 하고 이어서 «${B.name}»(B = ${M(B.m)})${joText(B.name, '을/를')} 하는 합성 효과의 행렬에서 ${pn} 성분은 얼마인가요?`,
+              ans, `먼저 하는 A가 오른쪽에 오니 합성 행렬은 BA예요. BA의 ${pn} 성분은 B의 ${['첫째', '둘째'][r]} 행과 A의 ${['첫째', '둘째'][c]} 열을 곱해 ${signed(B.m[2 * r])} × ${par(A.m[c])} + ${par(B.m[2 * r + 1])} × ${par(A.m[2 + c])} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: 순서를 바꾼 AB에서는 이 성분이 어떻게 될까요?`,
+              '점에 A를 먼저 곱하고 그 결과에 B를 곱한다면, 두 행렬은 어떤 차례로 놓일까요?'));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '310/2', () => { const list = [], R = seeded(3102);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const [A, B] = pair(R), BA = mm(B.m, A.m), AB = mm(A.m, B.m), tr = m => [m[0], m[2], m[1], m[3]];
+            const diff = m => m.filter((v, i) => v !== BA[i]).length;
+            const pool = [AB, tr(BA), tr(AB), mm(B.m, tr(A.m)), mm(tr(B.m), A.m), mm(A.m, tr(B.m))].filter(m => diff(m) >= 2);
+            const ans = M(BA), wrong = [...new Set(pool.map(M))].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            list.push(choice(whole(`사진 편집 앱 개발자가 효과의 순서를 예상해요. «${A.name}»${joText(A.name, '을/를')} 먼저 하고 «${B.name}»${joText(B.name, '을/를')} 나중에 하는 합성 효과의 행렬을 고르세요.`,
+              ans, `«${A.name}»${joText(A.name, '은/는')} A = ${M(A.m)}, «${B.name}»${joText(B.name, '은/는')} B = ${M(B.m)}이고, 먼저 한 A가 오른쪽에 와서 BA = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 가로 2배 늘이기와 세로 3배 늘이기는 순서를 바꾸면 결과가 달라질지 예상한 뒤 두 곱으로 확인해 보세요.`,
+              '점 하나에 두 효과를 차례로 적용하는 과정을 행렬로 쓰면, 먼저 하는 효과는 어디에 놓일까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '310/3', () => { const list = [], R = seeded(3103);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const [A, B] = pair(R), P = [R(-3, 3), R(-3, 3)];
+            if(!P[0] || !P[1]) continue;
+            const AP = ap(A.m, P), BAP = ap(B.m, AP), BP = ap(B.m, P), ABP = ap(A.m, BP), ans = BAP[0] - ABP[0];
+            if(!ans) continue;
+            list.push(whole(`사진 편집 앱 개발자가 순서에 따른 규칙을 찾아요. 점 P = ${point(...P)}에 «${A.name}»${joText(A.name, '을/를')} 한 뒤 «${B.name}»${joText(B.name, '을/를')} 한 점을 X, «${B.name}»${joText(B.name, '을/를')} 한 뒤 «${A.name}»${joText(A.name, '을/를')} 한 점을 Y라 해요. X의 x좌표에서 Y의 x좌표를 빼면 얼마인가요?`,
+              ans, `X는 ${point(...P)} → ${point(...AP)} → ${point(...BAP)}이고, Y는 ${point(...P)} → ${point(...BP)} → ${point(...ABP)}${joText(point(...ABP), '이에요/예요')}. x좌표의 차는 ${signed(BAP[0])} − ${par(ABP[0])} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: X와 Y의 x좌표는 달랐는데, 두 순서의 넓이 배율은 각각 몇 배일까요?`,
+              '두 순서를 따로따로 한 단계씩 점을 옮겨 보면 어떨까요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '310/4', () => { const list = [], R = seeded(3104);
+        for(let t = 0; t < 6000 && list.length < 240; t++){
+          const h = R(-4, 4), P = [R(-4, 4), R(-4, 4)], first = R(0, 1);
+          if(!h || !P[0] || !P[1]) continue;
+          // first = 1: 회전 → 전단(H R),  first = 0: 전단 → 회전(R H)
+          const RP = [-P[1], P[0]], Q = first ? [RP[0] + h * RP[1], RP[1]] : [-P[1], P[0] + h * P[1]];
+          if(Q.some(x => Math.abs(x) > 20)) continue;
+          const steps = first ? '시계 반대 방향 90° 회전을 한 뒤 가로 전단 [1 h ; 0 1]' : '가로 전단 [1 h ; 0 1]을 한 뒤 시계 반대 방향 90° 회전';
+          const why = first
+            ? `회전하면 ${point(...P)} → ${point(...RP)}이고, 전단은 x좌표에 y좌표의 h배를 더하니 ${lin([RP[0], RP[1]], ['', 'h'])} = ${signed(Q[0])}${jo(Q[0], '이에요/예요')}.`
+            : `전단하면 ${point(...P)} → (${lin([P[0], P[1]], ['', 'h'])}, ${signed(P[1])})이고 회전하면 (x, y) → (−y, x)라서 둘째 성분은 ${lin([P[0], P[1]], ['', 'h'])} = ${signed(Q[1])}${jo(Q[1], '이에요/예요')}.`;
+          list.push(whole(`사진 편집 앱 개발자가 마지막 실험을 해요. 만약 전단의 세기 h를 모르는 채 점 P = ${point(...P)}에 ${steps}을 했더니 ${point(...Q)}${joText(point(...Q), '이/가')} 되었다면, h는 얼마일까요?`,
+            h, `${why} 그래서 h = ${signed(h)}${jo(h, '이에요/예요')}. 더 해 볼 질문: h가 1 커지면 결과 점의 두 좌표 가운데 어느 것이 얼마나 바뀔까요?`,
+            '효과를 한 단계씩 적용하되 h는 모르는 수로 남겨 두면, 결과 점과 견줄 식이 나오지 않을까요?'));
+        }
+        return list; });
+      }
+    }),
+    311: integerBoss({
+      name: '어디서 출발해도 한곳에 모이는 자전거 대여소', rounds: 5, sec: 300,
+      story: '나라면 자전거가 처음에 모두 A 대여소에 있을 때와 모두 B 대여소에 있을 때, 오래 뒤 결과가 다를 거라고 예상할까요? 자전거 대여소 관리자가 된 여러분이 하루하루 옮겨 가는 비율로 오래 뒤의 모습을 직접 예측해 보세요.',
+      card: '마르코프 연쇄와 정상상태 · 자전거가 A, B 두 대여소에만 있고, 하루 동안 A에 있던 것의 p는 B로, B에 있던 것의 q는 A로 옮겨 가요. 내일 A의 비율 = (1 − p) × (오늘 A) + q × (오늘 B)예요. 행렬로는 [1 − p  q ; p  1 − q]를 (A, B) 비율에 곱하는 것이고, 두 비율의 합은 늘 1이에요. 오래 지나면 A에서 나가는 양과 A로 들어오는 양이 같아지는 정상상태에 다가가고, 처음 비율과는 상관없어요. 정상상태와의 차이는 하루마다 (1 − p − q)배가 되어서, 이 수의 절댓값이 작을수록 빨리 다가가요.',
+      note: '내일의 변화는 보기를 누르고, 빨리 다가가는 차례는 차례대로 눌러요. 나머지는 % 앞의 정수로 적어요.',
+      theme: { icon: '🚲', accent: '#6EE7B7', tint: '#022C22' },
+      make(k, pick, draw){
+        const flows = (p, q) => `하루 동안 A에 있던 자전거의 ${p}%는 B로, B에 있던 자전거의 ${q}%는 A로 옮겨 가요`;
+        const next = (p, q, a) => ((100 - p) * a + q * (100 - a)) / 100;
+        if(k === 0){
+          return from(pick, draw, '311/0', () => { const list = [];
+          for(const p of [10, 20, 30, 40, 50]) for(const q of [10, 20, 30, 40, 50]) for(const a of [20, 30, 50, 60, 70, 80, 90]){
+            const a1 = next(p, q, a);
+            if(a1 === a || !Number.isInteger(a1) || (p * 7 + q + a) % 3) continue;
+            list.push(whole(`자전거 대여소 관리자가 먼저 하루를 지켜봐요. 자전거는 A, B 두 대여소에만 있고, ${flows(p, q)}. 오늘 A에 전체의 ${a}%가 있다면 내일 A에 있는 자전거는 전체의 몇 %인가요?`,
+              a1, `A에 남는 것은 ${a}의 ${100 - p}%인 ${num((100 - p) * a / 100)}, B에서 오는 것은 ${100 - a}의 ${q}%인 ${num(q * (100 - a) / 100)}${joText(num(q * (100 - a) / 100), '이에요/예요')}. 그래서 내일 A는 ${num((100 - p) * a / 100)} + ${num(q * (100 - a) / 100)} = ${a1}%예요. 더 해 볼 질문: 하루가 지나도 A의 비율이 그대로이려면 오늘 A에 몇 %가 있어야 할까요?`,
+              '내일 A에 있을 자전거는 어디어디에서 오는 자전거들일까요?', '%'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['늘어난다', '그대로다', '줄어든다'];
+          const verdict = pick(verdicts);
+          return from(pick, draw, verdictKey('311/1', verdicts, verdict), () => { const list = [], v = verdicts.indexOf(verdict);
+          for(const p of range(1, 12).map(x => 5 * x)) for(const q of range(1, 12).map(x => 5 * x)) for(const a of range(1, 19).map(x => 5 * x)){
+            const out = p * a, inn = q * (100 - a), sgn = Math.sign(inn - out);
+            if(sgn !== [1, 0, -1][v] || p === q || (v !== 1 && (p * 3 + q * 7 + a) % 4)) continue;
+            const cmp = sgn > 0 ? '들어오는 양이 더 많아서' : sgn < 0 ? '나가는 양이 더 많아서' : '두 양이 같아서';
+            list.push(choice(whole(`자전거 대여소 관리자가 내일을 예상해요. ${flows(p, q)}. 오늘 A에 전체의 ${a}%가 있다면 내일 A의 비율은 어떻게 될지 고르세요.`,
+              verdict, `A에서 나가는 양은 ${a}의 ${p}%인 ${num(out / 100)}, 들어오는 양은 ${100 - a}의 ${q}%인 ${num(inn / 100)}${joText(num(inn / 100), '이에요/예요')}. ${cmp} «${verdict}»${joText(verdict, '이/가')} 맞아요. 더 해 볼 질문: 날마다 이렇게 바뀌면 A의 비율은 결국 어디에 머물까요?`,
+              'A에서 나가는 자전거와 A로 들어오는 자전거 가운데 어느 쪽이 더 많을까요?'), verdicts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '311/2', () => { const list = [];
+          for(const p of range(1, 12).map(x => 5 * x)) for(const s of range(1, 18).map(x => 5 * x)){
+            const q = p * s / (100 - s), out = num(p * s / 100);
+            if(!Number.isInteger(q) || q < 5 || q > 60 || q % 5 || q === p) continue;
+            list.push(whole(`자전거 대여소 관리자가 앞에서 본 «나가는 양과 들어오는 양»으로 거꾸로 따져 봐요. 하루 동안 A에 있던 자전거의 ${p}%가 B로 옮겨 가고, 오래 지나 비율이 더 바뀌지 않을 때 A에는 전체의 ${s}%가 있어요. 하루 동안 B에 있던 자전거의 몇 %가 A로 옮겨 가나요?`,
+              q, `비율이 더 바뀌지 않으면 A에서 나가는 양(${s}의 ${p}%인 ${out})과 A로 들어오는 양(${100 - s}의 q%)이 같아요. ${100 - s} × q ÷ 100 = ${out}에서 q = ${q}%예요. 더 해 볼 질문: p나 q를 어떻게 바꾸면 A에 머무는 비율을 늘릴 수 있을까요?`,
+              '비율이 더 바뀌지 않는다는 것은 A를 드나드는 자전거에 대해 무엇을 말해 줄까요?', '%'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '311/3', () => { const list = [], R = seeded(3113);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const ps = [0, 1, 2].map(() => [10 * R(1, 8), 10 * R(1, 8)]), f = ps.map(([p, q]) => 100 - p - q), r = f.map(Math.abs);
+            if(new Set(r).size < 3 || r.includes(0)) continue;
+            const names = ord.slice(0, 3), slow = R(0, 1) === 1, ranked = rankBy(names, r, slow);
+            const n1 = rankBy(names, ps.map(([p, q]) => p + q), !slow), n2 = rankBy(names, ps.map(([p]) => p), !slow);
+            if(ranked.join() === n1.join() && ranked.join() === n2.join()) continue;
+            const ans = ranked.join(' → '), tb = table('세 동네의 하루 이동 비율', ['동네', 'A → B', 'B → A'], ps.map(([p, q], i) => [names[i], `${p}%`, `${q}%`]));
+            const fText = names.map((m, i) => `${m} ${num(f[i] / 100)}배`).join(', ');
+            list.push(order(whole(`자전거 대여소 관리자가 세 동네의 대여소를 견줘 규칙을 찾아요.${tb}처음 비율이 정상상태와 다를 때, 그 차이가 가장 ${slow ? '느리게' : '빨리'} 줄어드는 동네부터 차례대로 누르세요.`,
+              ans, `정상상태와의 차이는 하루마다 (1 − p − q)배가 되어 ${fText}예요. 이 배수의 절댓값이 작을수록 빨리 줄어드니 ${slow ? '느린' : '빠른'} 차례는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 배수가 음수인 동네에서는 A의 비율이 어떻게 움직일까요?`,
+              '하루가 지날 때마다 정상상태와의 차이가 몇 배가 되는지 동네마다 구하면 어떨까요?'), ranked));
+          }
+          return list; });
+        }
+        return from(pick, draw, '311/4', () => { const list = [];
+        for(const p of [10, 20, 30, 40, 50, 60]) for(const q of [10, 20, 30, 40, 50, 60]) for(const a0 of [10, 20, 30, 40, 60, 70, 80, 90]){
+          const a1 = next(p, q, a0), a2 = next(p, q, a1);
+          if(!Number.isInteger(a1) || !Number.isInteger(a2) || a2 === a1 || a1 === a0) continue;
+          list.push(whole(`자전거 대여소 관리자가 마지막 실험을 해요. 만약 오늘 A에 전체의 ${a0}%가 있다면 이틀 뒤에는 어떻게 될까요? ${flows(p, q)}. 이틀 뒤 A에 있는 자전거는 전체의 몇 %인가요?`,
+            a2, `내일 A는 ${a0}의 ${100 - p}%와 ${100 - a0}의 ${q}%를 더한 ${a1}%예요. 모레 A는 ${a1}의 ${100 - p}%와 ${100 - a1}의 ${q}%를 더한 ${a2}%예요. 더 해 볼 질문: 정상상태와의 차이가 하루마다 (1 − p − q)배가 된다는 규칙으로 열흘 뒤 A의 비율은 어떻게 어림할 수 있을까요?`,
+            '하루 뒤를 먼저 구하면, 그 값이 다음 날의 «오늘»이 되지 않을까요?', '%'));
+        }
+        return list; });
+      }
+    }),
+    312: integerBoss({
+      name: '덜어 내면 직각 되는 목공소', rounds: 5, sec: 300,
+      story: '나라면 비스듬히 붙은 두 막대를 정확히 직각으로 고치려면 얼마만큼 깎아 내야 할지 눈대중 말고 수로 정할 수 있을까요? 목공소 수리공이 된 여러분이 내적으로 직각을 재고, 덜어 낼 양을 직접 계산해 보세요.',
+      card: '내적과 그람-슈미트 직교화 · 두 벡터의 내적은 u·v = u₁v₁ + u₂v₂(공간이면 + u₃v₃)이고, u·v = 0이면 두 벡터는 직각이에요. v에서 u 방향을 k배 덜어 낸 w = v − k·u가 u와 직각이려면 w·u = 0, 곧 k = (v·u) ÷ (u·u)예요(k·u를 v의 u 위로의 정사영이라 해요). 덜어 내는 양이 모자라거나 넘치면 직각이 되지 않아요. 공간에서 이미 서로 직각인 u₁, u₂가 있으면 v에서 u₁ 방향과 u₂ 방향의 몫을 각각 따로 덜어 내요.',
+      note: '직각인 짝은 보기를 누르고, 고친 막대는 좌표평면에 찍어요. 나머지는 나누어떨어지는 자리까지 적어요.',
+      theme: { icon: '🔨', accent: '#FDBA74', tint: '#3A1A05' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '312/0', () => { const list = [], R = seeded(3120);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const u = [R(-6, 7), R(-6, 7)], v = [R(-6, 7), R(-6, 7)], d = dot(u, v);
+            if(u.includes(0) || v.includes(0) || !d) continue;
+            list.push(whole(`목공소 수리공이 먼저 두 막대의 방향을 재요. 막대 방향 u = ${point(...u)}, v = ${point(...v)}의 내적 u·v는 얼마인가요?`,
+              d, `u·v = ${par(u[0])} × ${par(v[0])} + ${par(u[1])} × ${par(v[1])} = ${signed(d)}${jo(d, '이에요/예요')}. 0이 아니라서 두 막대는 직각이 아니에요. 더 해 볼 질문: v의 성분 하나만 바꿔 직각으로 만들려면 얼마로 바꿔야 할까요?`,
+              '내적을 구하려면 두 벡터에서 어떤 수들을 짝지어야 할까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '312/1', () => { const list = [], R = seeded(3121);
+          const pairText = (a, b) => `${point(...a)}${joText(point(...a), '과/와')} ${point(...b)}`;
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const vs = [0, 1, 2, 3].map(() => [R(1, 6) * [1, -1][R(0, 1)], R(1, 6) * [1, -1][R(0, 1)]]), s = [1, -1][R(0, 1)];
+            const right = [vs[0], [-vs[0][1] * s, vs[0][0] * s]];
+            const near = [[vs[1], [vs[1][1], vs[1][0]]], [vs[2], [vs[2][1], -vs[2][0] + [1, -1][R(0, 1)]]], [vs[3], [-vs[3][1], -vs[3][0]]]];
+            if(near.some(([a, b]) => !dot(a, b) || b.some(x => !x) || point(...a) === point(...b)) || right[1].some(x => Math.abs(x) > 9)) continue;
+            const ans = pairText(...right), strs = [ans, ...near.map(p => pairText(...p))];
+            if(new Set(strs).size < 4) continue;
+            const others = near.map(([a, b]) => signed(dot(a, b))).join(', ');
+            list.push(choice(whole(`목공소 수리공이 직각으로 붙은 막대 짝을 예상해요. 막대 짝 ${shuffle(strs, R).map(x => `«${x}»`).join(', ')} 가운데 서로 직각인 짝을 고르세요.`,
+              ans, `${ans}${joText(ans, '은/는')} 내적이 ${par(right[0][0])} × ${par(right[1][0])} + ${par(right[0][1])} × ${par(right[1][1])} = 0이에요. 나머지 짝의 내적은 ${others}${joText(others, '이라서/라서')} 직각이 아니에요. 더 해 볼 질문: (a, b)와 직각인 벡터는 모두 어떤 꼴일까요?`,
+              '두 막대가 직각인지 수 하나로 가리려면 무엇을 계산하면 될까요?'), strs));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '312/2', () => { const list = [], R = seeded(3122);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const u = [R(-4, 4), R(-4, 4)], v = [R(-6, 7), R(-6, 7)], uu = dot(u, u), vu = dot(v, u), kv = vu / uu;
+            if(!uu || !vu || !u[0] || !u[1] || parallel(u, v) || kv === 1 || Number(kv.toFixed(2)) !== kv) continue;
+            list.push(auto(whole(`목공소 수리공이 v에서 u 방향을 덜어 내 직각을 만들려 해요. u = ${point(...u)}, v = ${point(...v)}일 때 v − k·u가 u와 직각이 되게 하는 k는 얼마인가요?`,
+              kv, `(v − k·u)·u = 0에서 k = (v·u) ÷ (u·u) = ${signed(vu)} ÷ ${uu} = ${num(kv)}${joText(num(kv), '이에요/예요')}. 더 해 볼 질문: k를 이보다 크게 덜어 내면 w와 u가 이루는 각은 어떻게 될까요?`,
+              '직각이라는 것을 내적으로 쓰면 k에 대한 어떤 식이 될까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '312/3', () => { const list = [], R = seeded(3123);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const u = [R(-3, 3), R(-3, 3)], v = [R(-6, 6), R(-6, 6)], uu = dot(u, u), vu = dot(v, u), kv = vu / uu;
+            if(!uu || !vu || !u[0] || !u[1] || parallel(u, v) || Number(kv.toFixed(1)) !== kv) continue;
+            const w = [v[0] - kv * u[0], v[1] - kv * u[1]];
+            if(!w.every(Number.isInteger) || w.some(x => Math.abs(x) > 6)) continue;
+            const ans = point(...w);
+            list.push(plane(whole(`목공소 수리공이 앞 문항처럼 덜어 낼 양을 구해 막대를 고쳐요. u = ${point(...u)}, v = ${point(...v)}에서 v의 u 방향 몫을 덜어 내 u와 직각인 w = v − k·u를 만들었어요. w를 좌표평면에 찍으세요.`,
+              ans, `k = (v·u) ÷ (u·u) = ${signed(vu)} ÷ ${uu} = ${num(kv)}${joText(num(kv), '이에요/예요')}. w = ${point(...v)} − ${parN(kv)} × ${point(...u)} = ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: v를 2배로 바꾸면 덜어 낼 k는 몇 배가 될까요?`,
+              '덜어 낼 배수 k를 먼저 구하면, w의 두 성분은 각각 어떻게 계산할까요?')));
+          }
+          return list; });
+        }
+        return from(pick, draw, '312/4', () => { const list = [], R = seeded(3124);
+        const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        for(let t = 0; t < 20000 && list.length < 240; t++){
+          const u1 = [R(-2, 2), R(-2, 2), R(-2, 2)], u2 = [R(-2, 2), R(-2, 2), R(-2, 2)];
+          if(dot(u1, u1) === 0 || dot(u2, u2) === 0 || dot(u1, u2) !== 0) continue;
+          const n = cross(u1, u2), g = n.reduce((m, x) => gcd(m, Math.abs(x)), 0) || 1, nn = n.map(x => x / g);
+          const al = R(-2, 2), be = R(-2, 2), ga = [1, 2, -1][R(0, 2)], i = R(0, 2);
+          if(!al || !be) continue;
+          const w = nn.map(x => ga * x || 0), v = [0, 1, 2].map(j => al * u1[j] + be * u2[j] + w[j]);
+          if(!w[i] || v.some(x => Math.abs(x) > 12) || u1.filter(x => x).length < 2 || u2.filter(x => x).length < 2) continue;
+          const vu1 = dot(v, u1), vu2 = dot(v, u2), name = ['첫째', '둘째', '셋째'][i];
+          list.push(whole(`목공소 수리공이 마지막 실험을 해요. 이미 서로 직각인 막대 u₁ = ${point(...u1)}, u₂ = ${point(...u2)}가 있어요. 만약 셋째 막대 v = ${point(...v)}에서 u₁ 방향과 u₂ 방향의 몫을 모두 덜어 내 셋을 서로 직각으로 맞춘다면, 덜어 낸 w의 ${name} 성분은 얼마일까요?`,
+            w[i], `(v·u₁) ÷ (u₁·u₁) = ${signed(vu1)} ÷ ${dot(u1, u1)} = ${signed(al)}, (v·u₂) ÷ (u₂·u₂) = ${signed(vu2)} ÷ ${dot(u2, u2)} = ${signed(be)}${jo(be, '이에요/예요')}. w = v ${al > 0 ? '−' : '+'} ${Math.abs(al) === 1 ? '' : Math.abs(al)}u₁ ${be > 0 ? '−' : '+'} ${Math.abs(be) === 1 ? '' : Math.abs(be)}u₂ = ${point(...w)}${joText(point(...w), '이라서/라서')} ${name} 성분은 ${signed(w[i])}${jo(w[i], '이에요/예요')}. 더 해 볼 질문: u₂ 방향의 몫을 덜어 내지 않고 u₁ 방향만 덜어 내면, 남은 벡터와 u₂의 내적은 얼마일까요?`,
+            '평면에서 한 «덜어 내기»를 공간에서 쓰려면 무엇이 더 필요할까요?'));
+        }
+        return list; });
+      }
+    }),
+    313: integerBoss({
+      name: '세 점을 다 못 지나도 가장 가까운 직선 실험실', rounds: 5, sec: 360,
+      story: '나라면 세 점을 모두 지나는 직선이 없을 때 «가장 가까운 직선»을 무엇으로 정할까요? 과학 동아리 분석가가 된 여러분이 용수철에 단 추 개수와 길이를 재고, 오차를 가장 작게 하는 직선을 스스로 찾아보세요.',
+      card: '최소제곱 · 점 (xᵢ, yᵢ)들이 한 직선 위에 없으면 y = ax + b의 해가 없어요. 오차 eᵢ = yᵢ − (axᵢ + b)의 제곱합이 가장 작은 직선을 최소제곱 직선이라 해요. 이때 오차의 합 = 0이고 오차와 x의 내적 Σxᵢeᵢ = 0이에요(오차 벡터가 직선을 만드는 방향들과 직각). 그래서 a, b는 정규방정식 (Σx²)a + (Σx)b = Σxy, (Σx)a + n·b = Σy로 구하고, 최소제곱 직선은 평균점 (x̄, ȳ)를 지나요. 기울기를 정해 두면 오차의 합이 0이 되는 b에서 제곱합이 가장 작아요.',
+      note: '평균점은 좌표평면에 찍고, 가장 가까운 직선은 보기를 눌러요. 나머지는 정수나 나누어떨어지는 소수로 적어요.',
+      theme: { icon: '📉', accent: '#A5F3FC', tint: '#083344' },
+      make(k, pick, draw){
+        const pts = P => P.map(p => point(...p)).join(', ');
+        const lineStr = (a, b) => `y = ${lineText(a, b)}`;
+        const ctx = '추 개수 x와 용수철 길이 y(cm)를 잰';
+        if(k === 0){
+          return from(pick, draw, '313/0', () => { const list = [], R = seeded(3130);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const a = R(1, 4), b = R(8, 15), e = [R(-3, 3), R(-3, 3), R(-3, 3)], xs = [1, 2, 3];
+            const P = xs.map((x, i) => [x, a * x + b + e[i]]), sse = sum(e.map(x => x * x));
+            if(sse < 2 || !sum(e) || e.filter(x => x).length < 2 || P[1][1] <= P[0][1] || P[2][1] <= P[1][1]) continue;
+            list.push(whole(`과학 동아리 분석가가 먼저 오차를 재요. ${ctx} 세 점 ${pts(P)}에 직선 ${lineStr(a, b)}${joText(lineStr(a, b), '을/를')} 그었어요. 오차(실제 y − 직선의 y)의 제곱합은 얼마인가요?`,
+              sse, `오차는 차례로 ${e.map(signed).join(', ')}${joText(signed(e[2]), '이에요/예요')}. 제곱해 더하면 ${e.map(x => `${par(x)}²`).join(' + ')} = ${sse}${jo(sse, '이에요/예요')}. 더 해 볼 질문: y절편을 1 늘린 직선과 1 줄인 직선 가운데 어느 쪽 제곱합이 더 작을지 먼저 예상해 보세요.`,
+              '점마다 직선이 말하는 y와 실제 y의 차이를 먼저 적어 보면 어떨까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '313/1', () => { const list = [], R = seeded(3131);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const n = R(3, 4), xs = sample(range(1, 8), n, R).sort((p, q) => p - q), ys = sample(range(3, 12), n, R).sort((p, q) => p - q), P = xs.map((x, i) => [x, ys[i]]);
+            const sx = sum(P.map(p => p[0])), sy = sum(P.map(p => p[1]));
+            if(sx % n || sy % n) continue;
+            const m = [sx / n, sy / n], ans = point(...m);
+            if(P.some(p => point(...p) === ans)) continue;
+            list.push(plane(whole(`과학 동아리 분석가가 가장 가까운 직선이 꼭 지날 점을 예상해요. ${ctx} 점이 ${pts(P)}일 때, 오차 제곱합이 가장 작은 직선이 반드시 지나는 점을 찍으세요.`,
+              ans, `최소제곱 직선은 오차의 합이 0이라 평균점을 지나요. x의 평균은 (${P.map(p => p[0]).join(' + ')}) ÷ ${n} = ${m[0]}, y의 평균은 (${P.map(p => p[1]).join(' + ')}) ÷ ${n} = ${m[1]}${jo(m[1], '이라서/라서')} 점은 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 점을 하나 더 재면 이 평균점은 어떻게 움직일까요?`,
+              '오차의 합이 0이 되려면 직선이 점들의 어디쯤을 지나야 할까요?'), 0, 12));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '313/2', () => { const list = [], R = seeded(3132);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const n = R(3, 4), xs = sample(range(1, 6), n, R).sort((p, q) => p - q), a = R(2, 4), base = R(8, 14), P = xs.map(x => [x, a * x + base + R(-1, 1)]);
+            if(P.some((p, i) => i && p[1] <= P[i - 1][1])) continue;
+            const sx = sum(P.map(p => p[0])), sy = sum(P.map(p => p[1]));
+            if(sx % n || sy % n) continue;
+            const mx = sx / n, my = sy / n, b = my - a * mx;
+            list.push(whole(`과학 동아리 분석가가 «평균점을 지난다»는 성질로 직선을 정해 봐요. ${ctx} 점이 ${pts(P)}이고 기울기를 ${a}${jo(a, '으로/로')} 정했을 때, 오차 제곱합이 가장 작아지는 y절편 b는 얼마인가요?`,
+              b, `기울기가 정해지면 오차의 합이 0일 때 제곱합이 가장 작아서 직선이 평균점 ${point(mx, my)}${joText(point(mx, my), '을/를')} 지나요. ${my} = ${a} × ${mx} + b에서 b = ${signed(b)}${jo(b, '이에요/예요')}. 더 해 볼 질문: 기울기를 ${a + 1}${jo(a + 1, '으로/로')} 바꾸면 가장 좋은 b는 얼마가 될까요?`,
+              '오차의 합을 0으로 만드는 직선은 어느 점을 꼭 지날까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '313/3', () => { const list = [], R = seeded(3133);
+          const XS = [[1, 2, 6], [2, 3, 7], [3, 4, 8], [4, 5, 9], [1, 5, 6], [2, 6, 7], [3, 7, 8]];
+          for(let t = 0; t < 20000 && list.length < 240; t++){
+            const xs = XS[R(0, XS.length - 1)], a = R(2, 5), b = R(10, 16), sg = [1, -1][R(0, 1)];
+            const e = [xs[1] - xs[2], xs[2] - xs[0], xs[0] - xs[1]].map(v => v * sg);
+            const ys = xs.map((x, i) => a * x + b + e[i]);
+            if(ys.some((y, i) => i && y <= ys[i - 1])) continue;
+            const mx = sum(xs) / 3, my = sum(ys) / 3, cands = [-2, -1, 1, 2].map(dd => [a + dd, my - (a + dd) * mx]);
+            const se = (ys[2] - ys[0]) / (xs[2] - xs[0]);
+            if(Number.isInteger(se)) cands.push([se, ys[0] - se * xs[0]]);
+            const ans = lineStr(a, b), wrong = [...new Set(cands.filter(([p]) => p > 0 && p !== a).map(([p, q]) => lineStr(p, q)))].filter(w => w !== ans);
+            if(wrong.length < 3) continue;
+            const P = xs.map((x, i) => [x, ys[i]]);
+            list.push(choice(whole(`과학 동아리 분석가가 규칙을 찾아요. ${ctx} 점이 ${pts(P)}일 때, 오차의 합이 0이고 오차와 x의 내적도 0인 직선, 곧 오차 제곱합이 가장 작은 직선을 고르세요.`,
+              ans, `${ans}${joText(ans, '으로/로')} 오차를 구하면 ${e.map(signed).join(', ')}${jo(e[2], '이라/라')} 합은 0이고, x와의 내적은 ${xs.map((x, i) => `${x} × ${par(e[i])}`).join(' + ')} = 0이에요. 다른 보기는 두 조건 가운데 적어도 하나가 어긋나요. 더 해 볼 질문: 두 조건을 모두 만족하는 직선은 왜 하나뿐일까요?`,
+              '오차 제곱합이 가장 작은 직선이 꼭 지켜야 하는 조건은 무엇이었나요? 그 조건을 보기에서 어떻게 확인할 수 있을까요?'), [ans, ...sample(wrong, 3, R)]));
+          }
+          return list; });
+        }
+        return from(pick, draw, '313/4', () => { const list = [], R = seeded(3134);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const xs = [1, 2, 3, 4], base = R(9, 16), sl = R(2, 4), ys = xs.map(x => base + sl * x + R(-2, 2)), X0 = R(5, 7);
+          const Sx = 10, Sxx = 30, Sy = sum(ys), Sxy = sum(xs.map((x, i) => x * ys[i]));
+          const a = (4 * Sxy - Sx * Sy) / (4 * Sxx - Sx * Sx), b = (Sy - a * Sx) / 4, ans = Number((a * X0 + b).toFixed(6));
+          if(ys.some((y, i) => i && y <= ys[i - 1]) || Number(a.toFixed(1)) !== a || Number(ans.toFixed(2)) !== ans || Number.isInteger(a)) continue;
+          const P = xs.map((x, i) => [x, ys[i]]);
+          list.push(auto(whole(`과학 동아리 분석가가 마지막 실험을 해요. 만약 추를 ${X0}개 단다면 용수철 길이는 얼마일까요? ${ctx} 네 점 ${pts(P)}의 합은 Σx = ${Sx}, Σx² = ${Sxx}, Σy = ${Sy}, Σxy = ${Sxy}${jo(Sxy, '이에요/예요')}. 이 점들에 맞춘 오차 제곱합이 가장 작은 직선으로, x = ${X0}일 때의 y는 몇 cm인가요?`,
+            ans, `정규방정식 ${Sxx}a + ${Sx}b = ${Sxy}, ${Sx}a + 4b = ${Sy}${joText(String(Sy), '을/를')} 풀면 a = ${num(a)}, b = ${num(b)}${joText(num(b), '이에요/예요')}. x = ${X0}이면 y = ${num(a)} × ${X0} + ${parN(b)} = ${num(ans)} cm예요. 더 해 볼 질문: 추를 30개 달면 이 직선은 몇 cm라고 말하는지 구하고, 실제 용수철에서도 그럴지 생각해 보세요.`,
+            '기울기와 절편을 함께 정하려면 어떤 조건들을 쓸 수 있을까요? 주어진 합들은 그 조건의 어디에 들어갈까요?', 'cm')));
+        }
+        return list; });
+      }
+    }),
+      };
+    })(),
     68: {
       name: '도시 높이 탐사대', sec: 240, rounds: 5,
       card: '건물 높이 = 관측점 높이 + 수평거리 × tan θ (땅에서 재면 관측점 높이 0 m)',
@@ -119347,7 +120842,7 @@ function open(L,i){
   }
   $('#mBody').innerHTML='';
   if(isLesson){                       /* 문제→예상→실험→기록→원리→적용→정리 7단계 */
-    lessonFlow($('#mBody'), LESSON[i+1], P); introVideo(i); readOn(i);
+    lessonFlow($('#mBody'), LESSON[i+1], P); introVideo(i); longVideo(i); readOn(i);
     $('#mask').classList.add('on'); return;
   }
   L.build($('#mBody'));
@@ -119368,7 +120863,7 @@ function open(L,i){
   if(PBX){ const pd=document.createElement('div'); pd.className='probx';
     pd.innerHTML='<div class="probh">📌 오늘의 문제</div><p class="probs">'+PBX.sit+'</p><p class="probq">'+PBX.ask+'</p>';
     $('#mBody').prepend(pd); }
-  introVideo(i); readOn(i);
+  introVideo(i); longVideo(i); readOn(i);
   $('#mask').classList.add('on');
 }
 /* ══ CHANNEL ══ 「일상 속 수학 실험실」 유튜브 채널 주소 — 정해지면 여기 한 줄만 바꾼다 (2026-11-21) */
@@ -119615,7 +121110,25 @@ const DIDIM = {
         t:'정오각형 타일로 바닥을 꽉 채울 수 있을까?', sub:'수업 전 49초 — 영상을 먼저 보고 오늘의 문제를 시작해요',
         after:'영상 끝 도전 «칠각형의 내각의 합은 몇 도일까요?» — 아래 실험을 하며 답을 찾아보세요.' },
 };
-const INTRO_VIDEO = DIDIM;                                   /* 옛 이름 */
+const INTRO_VIDEO = DIDIM;
+/* ══ LONG-VIDEO ══ 유튜브에 올라간 본영상(긴 영상) — 키는 화면 번호(labNum). 새로 올리면 이 표에 한 줄 (2026-12-18) */
+const LONGVID = {
+  1:  { yt:'wDZvvig2bqI', t:'소인수분해' },
+  2:  { yt:'xrX44S2GeAM', t:'최대공약수와 최소공배수' },
+  3:  { yt:'x8YQDTZOYVY', t:'정수의 뺄셈' },
+  4:  { yt:'Djpb9FRoVII', t:'문자와 식' },
+  9:  { yt:'jNFI73StMxw', t:'평행선과 각' },
+  12: { yt:'wIgGT30Ew5M', t:'다각형 내각의 합' },
+};
+function longVideo(i){
+  const V = LONGVID[labNum(i)]; if(!V) return;
+  const a = document.createElement('a'); a.className = 'longv';
+  a.href = 'https://youtu.be/' + V.yt; a.target = '_blank'; a.rel = 'noopener';
+  a.innerHTML = '<span class="longvl">📺 본영상 · LAB ' + String(labNum(i)).padStart(2,'0') + '</span><b class="longvt">' + V.t + ' — 긴 영상으로 더 깊이</b><span class="longvg">유튜브에서 보기 ↗</span>';
+  const d = document.querySelector('#mBody .didim');
+  if(d) d.after(a); else $('#mBody').prepend(a);
+}
+                                   /* 옛 이름 */
 function introVideo(i){
   const V = DIDIM[i+1];
   if(!V){ return;                                                    /* 아직 영상이 없는 실험실 — 같은 자리에 «준비 중» 칸을 남긴다(나중에 DIDIM 표에 한 줄 더하면 채워짐) */
@@ -124557,12 +126070,14 @@ catDraw();
   let openK = groups.m1 ? 'm1' : Object.keys(groups)[0];
   const plain = s => String(s||'').replace(/<[^>]+>/g,'');
   const hasDidim = i => (typeof DIDIM !== 'undefined') && !!DIDIM[i+1];
+  const hasLong = i => (typeof LONGVID !== 'undefined') && !!LONGVID[labNum(i)];
 
   function card(L, i, showSubj){
     const c = el('<div class="card">'
       + '<div class="no">LAB ' + String(labNum(i)).padStart(2,'0')
       + (showSubj ? ' <span class="csub">' + (SHORT[kOf[i]] || NAME[kOf[i]] || '') + '</span>' : '')
       + (hasDidim(i) ? ' <span class="cdid">🎬 디딤 영상</span>' : '')
+      + (hasLong(i) ? ' <span class="clong">📺 본영상</span>' : '')
       + '</div>'
       + (THUMBS[i] || '')
       + '<h3>' + L.t + '</h3>'
@@ -124624,7 +126139,8 @@ catDraw();
     const c = el('<button class="wt" type="button"><span class="wti">' + (THUMBS[i] || '') + '</span>'
       + '<span class="wtn">LAB ' + String(labNum(i)).padStart(2,'0')
       + (showSubj ? ' <span class="wts">' + (SHORT[kOf[i]] || '') + '</span>' : '')
-      + (hasDidim(i) ? ' <i class="wtd" title="디딤 영상 있음">▶</i>' : '') + '</span>'
+      + (hasDidim(i) ? ' <i class="wtd" title="디딤 영상 있음">▶</i>' : '')
+      + (hasLong(i) ? ' <i class="wtl" title="본영상(유튜브 긴 영상) 있음">📺</i>' : '') + '</span>'
       + '<span class="wtt">' + nm + '</span></button>');
     c.title = tt; c.setAttribute('aria-label', 'LAB ' + labNum(i) + ' ' + tt);
     c.onclick = function(){ open(L, i); };
