@@ -87629,6 +87629,1390 @@ window.GAME = (function(){
     }),
       };
     })(),
+    ...(() => {
+      /* 22묶음(LAB 314~329) 공용 도우미 — 21묶음 머리를 그대로 옮기고(이 묶음만의 닫힌 범위) ⑥ 적용 정답을 바꾸고 기하 도우미를 더했다. 엔진의 integerBoss · whole · withMode · jo · joText · signed · range · gcd 를 그대로 쓴다. */
+      const point = (...coordinates) => `(${coordinates.map(signed).join(', ')})`;
+      const num = x => signed(String(Number(x.toFixed(6))));
+      const shuffle = (list, draw) => {
+        const result = list.slice();
+        for (let i = result.length - 1; i > 0; i--) {
+          const j = draw(0, i);
+          [result[i], result[j]] = [result[j], result[i]];
+        }
+        return result;
+      };
+      // draw 없이 부르면 보기 섞기를 미뤄 둔다(문항 목록을 캐시한 뒤 고른 문항만 섞기).
+      const choice = (question, options, draw) => draw ? withMode(question, 'choice', { options: shuffle(options, draw) })
+        : { ...question, later: { kind: 'choice', options } };
+      const plane = (question, lo = -6, hi = 6) => withMode(question, 'plane', { plane: { lo, hi } });
+      const line = (question, lo, hi, step = 1) => withMode(question, 'line', { line: { lo, hi, step } });
+      const fixed = (question, dp) => ({ ...question, dp });
+      const permutations = list => list.length <= 1 ? [list]
+        : list.flatMap((item, i) => permutations([...list.slice(0, i), ...list.slice(i + 1)]).map(rest => [item, ...rest]));
+      // 화면 순서는 정답 순서만 빼고 모든 순열에서 고른다(첫 칸이 정답 첫 항목일 때도 있게).
+      const order = (question, correct, pick) => {
+        if(!pick) return { ...question, later: { kind: 'order', correct } };
+        const key = correct.join(' → ');
+        return withMode(question, 'order', { items: pick(permutations(correct).filter(p => p.join(' → ') !== key)) });
+      };
+      const finish = (question, pick, draw) => {
+        const { later, ...rest } = question;
+        if(!later) return rest;
+        return later.kind === 'choice' ? choice(rest, later.options, draw) : order(rest, later.correct, pick);
+      };
+      const visible = html => html.replace(/<(sup|sub)>\d+<\/\1>/g, '').replace(/<\/?(?:t[dhr]|table|caption|thead|tbody)\b[^>]*>/g, ' ').replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      // 정답 수가 문항 속 다른 수로 따로 서 있거나 ⑥ 적용 정답과 같은 후보는 뺀다(표에서 찾는 문항 lookup 은 표를 빼고 본다).
+      function usable(questions, applied) {
+        return questions.filter(({ q, a, mode, later, lookup }) => {
+          const text = visible(lookup ? q.replace(/<table\b[^>]*>[\s\S]*?<\/table>/g, ' ') : q);
+          if (typeof a === 'string') return mode === 'choice' || later?.kind === 'choice' || !text.includes(a);
+          if (!Number.isFinite(a) || a === applied || Object.is(a, -0)) return false;
+          const tokens = text.match(/[−+-]?\d+(?:\.\d+)?/gu) ?? [];
+          return tokens.every(token => {
+            const given = Number(token.replace('−', '-'));
+            return given !== a && !(a >= 0 && Math.abs(given) === a);
+          });
+        });
+      }
+      // 후보 문항 목록은 LAB/순번마다 한 번만 만들어 걸러 두고, 고른 문항만 보기 섞기 · 순서 배치를 한다.
+      const cache = new Map();
+      // ⑥ 적용 정답(LAB 마다) — 숫자 정답이 이 값과 같으면 후보에서 뺀다.
+      const APPLIED = { 314: 94.6, 315: 1, 316: 0.5, 317: -0.25, 318: 90, 319: 1.5, 320: 7.31, 321: 0.52, 322: 4, 323: 1, 324: 1.848, 325: 2.449, 326: 40, 327: 2.236, 328: 5, 329: 20 };
+      function from(pick, draw, key, build, applied = APPLIED[key.split('/')[0]]) {
+        if(!cache.has(key)) cache.set(key, usable(build(), applied));
+        if(!cache.get(key).length) throw new Error('빈 후보 ' + key);
+        return finish(pick(cache.get(key)), pick, draw);
+      }
+      const table = (caption, head, rows) => `<table><caption>${caption}</caption><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => i ? `<td>${cell}</td>` : `<th scope="row">${cell}</th>`).join('')}</tr>`).join('')}</tbody></table>`;
+      const fmt = (x, dp) => signed(x.toFixed(dp));
+      const round = (x, dp) => Number(x.toFixed(dp)) || 0;
+      const sum = list => list.reduce((s, x) => s + x, 0);
+      // 문항 목록이 늘 같게 만들어지도록 씨앗이 정해진 난수(엔진의 Math.random 과 따로)를 쓴다.
+      const seeded = seed => {
+        let s = seed >>> 0;
+        return (lo, hi) => {
+          s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+          return lo + Math.floor((s / 4294967296) * (hi - lo + 1));
+        };
+      };
+      const decimals = x => {
+        const t = String(Number(x.toFixed(6)));
+        return t.includes('.') ? t.split('.')[1].length : 0;
+      };
+      // 정답의 소수 자릿수에 맞춰 dp 를 정한다(정수면 0).
+      const auto = question => { const a = Number(question.a.toFixed(6)) || 0; return fixed({ ...question, a }, decimals(a)); };
+      // 소수 정답을 n자리로 고정(0.3 · 0.30 모두 정답 — 엔진이 반올림 범위로 채점).
+      const dec = (question, dp) => fixed({ ...question, a: round(question.a, dp) }, dp);
+      // 세 판정 · 네 판정 문항: 판정을 먼저 고르고, 그 판정이 나오는 후보만 모은다.
+      const verdictKey = (key, verdicts, verdict) => `${key}/${verdicts.indexOf(verdict)}`;
+      const ord = ['가', '나', '다', '라'];
+      const nice = x => Number(x.toFixed(9));
+      // 보기 수끼리 덧셈 · 뺄셈 관계(4 = 40 − 36)가 없는지
+      const noArith = values => {
+        const v = values.map(nice);
+        for(let i = 0; i < v.length; i++) for(let j = 0; j < v.length; j++) for(let k = 0; k < v.length; k++){
+          if(i === j || j === k || i === k) continue;
+          if(Math.abs(v[k] - (v[i] + v[j])) < 1e-9 || Math.abs(v[k] - Math.abs(v[i] - v[j])) < 1e-9) return false;
+        }
+        return true;
+      };
+      // 정답보다 작은 보기와 큰 보기가 모두 있는지
+      const spread = (ans, wrongs) => wrongs.some(w => w < ans) && wrongs.some(w => w > ans);
+      // 이름 목록을 값 순서로(desc 면 큰 것부터)
+      const rankBy = (names, values, desc = true) => names.slice().sort((p, q) => desc
+        ? values[names.indexOf(q)] - values[names.indexOf(p)] : values[names.indexOf(p)] - values[names.indexOf(q)]);
+      const nth = ['', '첫째', '둘째', '셋째', '넷째', '다섯째', '여섯째', '일곱째', '여덟째', '아홉째', '열째'];
+      for(const w of ['열한째', '열두째', '열셋째', '열넷째', '열다섯째']) nth.push(w);
+      const par = n => n < 0 ? `(${signed(n)})` : String(n);
+      // 조건을 만족하는 값들 가운데서 씨앗 난수로 n개 고르기(중복 없이)
+      const sample = (list, n, R) => shuffle(list, R).slice(0, n);
+      // ── 22묶음 기하 도우미 (행렬 · 벡터 도우미는 21묶음 것을 그대로) ──
+      // 도(°) · 퍼센트 · 배 뒤에는 받침이 없다: 조사 쌍의 둘째를 쓴다.
+      const jd = pair => pair.split('/')[1];
+      const same = (x, y) => Math.abs(x - y) < 1e-9;
+      const isInt = x => Math.abs(x - Math.round(x)) < 1e-9;
+      const pickOf = (R, list) => list[R(0, list.length - 1)];
+      const sq = x => x * x;
+      // 소수 둘째 자리까지만 쓰는 수인지(정답 · 주어진 수가 깔끔한지)
+      const clean = (x, dp = 2) => Math.abs(x * 10 ** dp - Math.round(x * 10 ** dp)) < 1e-7;
+      // r2: 오답 중 정답보다 작은 것의 개수를 0~n 으로 고르게(정답 크기 순위가 한 곳에 몰리지 않게)
+      const rankPick = (R, ans, pool, n = 3) => {
+        const uniq = [...new Set(pool.map(nice))].filter(x => !same(x, ans));
+        const lo = uniq.filter(x => x < ans), hi = uniq.filter(x => x > ans), opts = [];
+        for(let s = 0; s <= n; s++) if(lo.length >= s && hi.length >= n - s) opts.push(s);
+        if(!opts.length) return null;
+        const s = opts[R(0, opts.length - 1)];
+        return [...sample(lo, s, R), ...sample(hi, n - s, R)];
+      };
+      // r2: 같은 정답 값이 cap 개보다 많이 몰리지 않게(수직선 정답 분포)
+      const flat = (list, key, cap, R) => { const count = new Map(); return shuffle(list, R).filter(x => { const kk = key(x), c = (count.get(kk) ?? 0) + 1; count.set(kk, c); return c <= cap; }); };
+      // r2: 보기 허브 막기 — 정답에서 두 칸씩 서로 다른 칸이 어긋난 오답 둘, 그 하나에서 한 칸 더 어긋난 오답 하나
+      const wrongsFrom = (R, good, mutate, ok) => {
+        const n = good.length;
+        for(let t = 0; t < 60; t++){
+          const [a, b, c] = shuffle(range(0, n - 1), R);
+          const apply = (base, slots) => slots.reduce((w, i) => w && mutate(w, i, R), base);
+          const w1 = apply(good, [a, b]), w3 = apply(good, [b, c]), w2 = w1 && apply(w1, [c]);
+          const out = [w1, w2, w3];
+          if(out.some(w => !w || !ok(w))) continue;
+          if(new Set([...out, good].map(w => JSON.stringify(w))).size < 4) continue;
+          return out;
+        }
+        return null;
+      };
+      // r5: «판정 + 이유» 보기를 2×2 로 짠다 — (정답 판정, 참인 이유) · (정답 판정, 이 판에서 거짓인 이유) · (오답 판정 W, 이유 둘).
+      // 판정 낱말이 늘 두 번씩 나와서 겹치는 횟수로는 정답을 알 수 없다. cands[i] = [[이유 글, 참거짓 함수], ...], 함수에 args 를 넘긴다.
+      const verdictBox = (R, verdicts, v, trueR, cands, args) => {
+        const falseOne = cands[v].find(([, f]) => !f(...args));
+        if(!falseOne) return null;
+        const others = [0, 1, 2].filter(i => i !== v), W = others[R(0, 1)], lab = (i, r) => `${verdicts[i]} (${r})`;
+        return { ans: lab(v, trueR[v]), opts: [lab(v, trueR[v]), lab(v, falseOne[0]), lab(W, trueR[W]), lab(W, cands[W][R(0, cands[W].length - 1)][0])] };
+      };
+      // 행렬은 [a b ; c d] 꼴(LAB 화면과 같은 표기)
+      const mat = (a, b, c, d) => `[${signed(a)} ${signed(b)} ; ${signed(c)} ${signed(d)}]`;
+      // 일차식: lin([2, −1, 3], ['x', 'y', '']) → «2x − y + 3» (계수 1 · −1 은 숫자 생략, 0 항은 뺌)
+      const lin = (cs, vs) => {
+        let s = '';
+        cs.forEach((c, i) => {
+          if(!c) return;
+          const t = (Math.abs(c) === 1 && vs[i] ? '' : Math.abs(c)) + vs[i];
+          s += s ? (c < 0 ? ' − ' : ' + ') + t : (c < 0 ? '−' : '') + t;
+        });
+        return s || '0';
+      };
+      const eqn = (cs, vs, r) => `${lin(cs, vs)} = ${signed(r)}`;
+      const lineText = (m, b) => lin([m, b], ['x', '']);
+      const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0);
+      // 원점을 지나는 직선의 방향을 가장 작은 정수 벡터로(x 가 양수, x = 0 이면 y 가 양수)
+      const prim = (x, y) => {
+        const g = gcd(Math.abs(x), Math.abs(y)) || 1;
+        let p = [x / g, y / g];
+        if(p[0] < 0 || (p[0] === 0 && p[1] < 0)) p = [-p[0], -p[1]];
+        return p.map(v => v || 0);
+      };
+      const parN = x => x < 0 ? `(${num(x)})` : num(x);
+      // 분수는 «4분의 3» 꼴(정수면 정수)
+      const frac = (p, q) => {
+        if(q < 0){ p = -p; q = -q; }
+        const g = gcd(Math.abs(p), q) || 1;
+        p /= g; q /= g;
+        return q === 1 ? signed(p) : `${p < 0 ? '−' : ''}${q}분의 ${Math.abs(p)}`;
+      };
+      // 특성방정식 λ² − tλ + D
+      const charPoly = (t, D) => lin([1, -t, D], ['λ²', 'λ', '']);
+      const lamFactor = r => r ? `(λ ${r > 0 ? '−' : '+'} ${Math.abs(r)})` : 'λ';
+      const parallel = (u, v) => u[0] * v[1] - u[1] * v[0] === 0;
+      const circled = '①②③④⑤⑥⑦⑧';
+
+      return {
+    314: integerBoss({
+      name: '점들이 가장 길게 퍼지는 쪽을 찾는 자료 연구소', rounds: 5, sec: 300,
+      story: '나라면 키와 몸무게 두 가지 중 하나를 버려도 정보를 거의 지킬 수 있을까요? 자료 압축 연구원이 된 여러분이 점들을 어느 방향으로 내려 찍어야 가장 넓게 퍼지는지 직접 찾아 보세요.',
+      card: '주성분 · 평균이 원점인 자료에서 x 방향 퍼짐(분산)은 x좌표를 제곱한 값의 평균, y 방향 퍼짐은 y좌표를 제곱한 값의 평균이에요. 두 특징이 함께 변하는 정도를 공분산 b라 하면 자료는 x 퍼짐 a, y 퍼짐 c, 공분산 b로 정해져요. 오른쪽 위 대각선 방향으로 내려 찍은 퍼짐은 (a + c) ÷ 2 + b, 오른쪽 아래 대각선 방향은 (a + c) ÷ 2 − b예요. 가장 넓게 퍼지는 방향의 퍼짐이 큰 고윳값이고, 그 방향에 수직인 방향의 퍼짐이 작은 고윳값이에요. 두 고윳값을 더하면 a + c, 곱하면 ac − b<sup>2</sup>이에요. 첫 축 하나가 담는 비율은 큰 고윳값 ÷ 두 고윳값의 합이고, 작은 고윳값이 0이면 점이 모두 한 직선 위에 있어요.',
+      note: '퍼짐 · 고윳값 · 공분산은 정수로 적고, 방향은 퍼짐이 큰 차례대로 누르고, 첫 축이 담는 비율(퍼센트)은 수직선에 찍어요.',
+      theme: { icon: '🔦', accent: '#FDE68A', tint: '#422006' },
+      make(k, pick, draw){
+        // [a − c, 2b, 고윳값 차] : 고윳값이 정수가 되는 공분산 행렬
+        const EIG = [[3, 4, 5], [5, 12, 13], [8, 6, 10], [15, 8, 17], [7, 24, 25], [12, 16, 20], [0, 6, 6], [0, 8, 8], [0, 10, 10]];
+        if(k === 0){
+          return from(pick, draw, '314/0', () => { const list = [], R = seeded(3140);
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const p = R(1, 9), r = R(1, 9), q = R(1, 9), s = R(1, 9), onX = R(0, 1) === 1;
+            if(onX ? (p + r) % 2 || p === r : (q + s) % 2 || q === s) continue;
+            const u = onX ? p : q, v = onX ? r : s, a = (u * u + v * v) / 2, axis = onX ? 'x축' : 'y축', coord = onX ? 'x좌표' : 'y좌표';
+            list.push(whole(`자료 압축 연구원이 먼저 점들을 살펴봐요. 평균이 원점인 점 네 개가 ${point(p, q)}, ${point(-p, -q)}, ${point(r, s)}, ${point(-r, -s)}에 있어요. 이 점들을 ${axis}에 내려 찍었을 때의 퍼짐(좌표를 제곱한 값의 평균)은 얼마인가요?`,
+              a, `${coord}를 제곱하면 ${u * u}, ${u * u}, ${v * v}, ${v * v}이고 평균은 ${2 * (u * u + v * v)} ÷ 4 = ${a}${jo(a, '이에요/예요')}. 더 해 볼 질문: ${onX ? 'y축' : 'x축'}에 내려 찍으면 퍼짐은 얼마일까요?`,
+              '평균이 원점이면 퍼짐은 좌표를 제곱한 값의 평균이에요. 그 축의 좌표만 모아 제곱하면 어떤 수들이 남을까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const NAMES = ['x축 방향', 'y축 방향', '오른쪽 위 대각선 방향', '오른쪽 아래 대각선 방향'];
+          return from(pick, draw, '314/1', () => { const list = [], R = seeded(3141);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const a = R(2, 12), c = R(2, 12), b = R(1, 8);
+            if((a + c) % 2 || a * c < b * b) continue;
+            const m = (a + c) / 2, vals = [a, c, m + b, m - b];
+            if(new Set(vals).size < 4) continue;
+            const ranked = rankBy(NAMES, vals), ans = ranked.join(' → ');
+            list.push(order(whole(`자료 압축 연구원이 이제 예상해 봐요. 평균이 원점인 자료에서 x 방향 퍼짐은 ${a}, y 방향 퍼짐은 ${c}, 두 특징이 함께 변하는 정도(공분산)는 ${b}${jo(b, '이에요/예요')}. 점들을 내려 찍는 네 방향을 퍼짐이 큰 방향부터 차례대로 누르세요.`,
+              ans, `퍼짐은 x축 방향이 ${a}, y축 방향이 ${c}, 오른쪽 위 대각선 방향이 (${a} + ${c}) ÷ 2 + ${b} = ${m + b}, 오른쪽 아래 대각선 방향이 (${a} + ${c}) ÷ 2 − ${b} = ${m - b}${jo(m - b, '이에요/예요')}. 그래서 큰 차례는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 공분산의 부호를 바꾸면 두 대각선 방향의 퍼짐은 어떻게 달라질까요?`,
+              '네 방향마다 퍼짐을 하나씩 구해 적어 보면 어떤 차례가 될까요?'), ranked));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '314/2', () => { const list = [];
+          for(const [d0, e, s] of EIG) for(const sg of d0 ? [1, -1] : [1]) for(let l2 = 1; l2 <= 9; l2++){
+            const d = d0 * sg, T = 2 * l2 + s, l1 = l2 + s, a = (T + d) / 2, c = (T - d) / 2, b = e / 2, P = a * c - b * b;
+            if(a < 1 || c < 1) continue;
+            list.push(whole(`자료 압축 연구원이 확인해요. 평균이 원점인 자료에서 x 방향 퍼짐은 ${a}, y 방향 퍼짐은 ${c}, 공분산은 ${b}${jo(b, '이에요/예요')}. 가장 넓게 퍼지는 방향의 퍼짐(큰 고윳값)은 얼마인가요?`,
+              l1, `두 고윳값의 합은 ${a} + ${c} = ${T}이고 곱은 ${a} × ${c} − ${b}<sup>2</sup> = ${P}${jo(P, '이에요/예요')}. 합이 ${T}이고 곱이 ${P}인 두 수는 ${l2}${jo(l2, '과/와')} ${l1}${jo(l1, '이라서/라서')} 큰 고윳값은 ${l1}${jo(l1, '이에요/예요')}. 더 해 볼 질문: 작은 고윳값은 어느 방향의 퍼짐일까요?`,
+              '두 고윳값이 될 만한 작은 수의 짝을 몇 개 대 보면 어느 짝이 맞을 것 같나요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '314/3', () => { const list = [];
+          for(const [x, y] of [[11, 9], [3, 2], [13, 7], [7, 3], [3, 1], [4, 1], [17, 3], [9, 1], [19, 1]]) for(let m = 1; m <= 8; m++){
+            const l1 = x * m, l2 = y * m, T = l1 + l2, pct = 100 * x / (x + y);
+            if(x + y > 10 && m > 4) continue;
+            list.push(line(whole(`자료 압축 연구원이 규칙을 찾아봐요. 어떤 자료의 고윳값이 ${l1}${jo(l1, '과/와')} ${l2}${jo(l2, '이에요/예요')}. 축을 첫 축 하나로 줄이면 전체 퍼짐의 몇 퍼센트가 남는지 수직선에 찍으세요.`,
+              pct, `첫 축이 담는 비율은 ${l1} ÷ (${l1} + ${l2}) = ${l1} ÷ ${T}${jo(T, '이라서/라서')} ${pct}퍼센트예요. 더 해 볼 질문: ${(x + m) % 2 ? '첫 축이 95퍼센트를 담으려면 두 고윳값의 비는 얼마여야 할까요?' : '둘째 축을 버렸을 때 잃는 퍼짐은 몇 퍼센트일까요?'}`,
+              '전체 퍼짐 가운데 첫 고윳값이 차지하는 몫은 얼마쯤일까요? 절반보다 클까요, 작을까요?'), 50, 100, 5));
+          }
+          return list; });
+        }
+        return from(pick, draw, '314/4', () => { const list = [];
+        for(let kk = 1; kk <= 6; kk++) for(let m = 1; m <= 4; m++) for(let n = m + 1; n <= 5; n++){
+          const a = kk * m * m, c = kk * n * n, b = kk * m * n;
+          list.push(whole(`자료 압축 연구원이 마지막으로 만약을 실험해요. 어떤 자료의 x 방향 퍼짐은 ${a}, y 방향 퍼짐은 ${c}${jo(c, '이에요/예요')}. 만약 점이 모두 한 직선 위에만 놓이게(작은 고윳값이 0) 하려면 양수인 공분산은 얼마여야 하나요?`,
+            b, `작은 고윳값이 0이면 두 고윳값의 곱 ac − b<sup>2</sup> = 0, 즉 b<sup>2</sup> = ${a} × ${c} = ${a * c}${jo(a * c, '이에요/예요')}. 양수인 공분산은 ${b}${jo(b, '이에요/예요')}. 더 해 볼 질문: 공분산이 이 값보다 작으면 점은 어떤 모양으로 놓일까요?`,
+            '작은 고윳값이 0이면 두 고윳값의 곱은 얼마일까요?'));
+        }
+        return list; });
+      }
+    }),
+    315: integerBoss({
+      name: '조금 흔들었더니 교점이 달아난 측량소', rounds: 5, sec: 270,
+      story: '만약 길을 0.1만 잘못 재면 두 길의 교차점은 얼마나 멀리 달아날까요? 지도 측량 조수가 된 여러분이 어떤 길일수록 조금의 오차에 위험한지 직접 확인해 보세요.',
+      card: '연립방정식의 민감도 · 두 길 x + y = p와 x + (1 + ε)y = q의 교점은 두 식을 빼서 ε × y = q − p, 즉 y = (q − p) ÷ ε로 정해지고 x = p − y예요. 벌어진 정도 ε이 작을수록 두 직선이 나란해져요. 둘째 식의 우변 q를 δ만큼 흔들면 y는 δ ÷ ε만큼 달라지고 x는 같은 양만큼 반대로 달라져서, 교점이 옮겨 가는 거리는 δ × 약 1.41 ÷ ε이 돼요(문항에서 «y가 달라지는 양»은 δ ÷ ε을 말해요). 같은 오차라도 벌어진 정도가 작을수록 교점이 더 많이 달아나요.',
+      note: '교점은 좌표평면에 찍고, 어느 연립방정식이 더 위험한지는 보기를 누르고, 달라진 양 · 배수 · 허용 오차는 소수나 정수로 적어요.',
+      theme: { icon: '🧲', accent: '#FCA5A5', tint: '#450A0A' },
+      make(k, pick, draw){
+        const EPS = [0.05, 0.1, 0.2, 0.25, 0.4, 0.5, 0.8, 1];
+        if(k === 0){
+          return from(pick, draw, '315/0', () => { const list = [], R = seeded(3150);
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const x = R(1, 7), y = R(1, 7), kk = [1.5, 2, 3][R(0, 2)], p = x + y, q = x + kk * y;
+            if(!Number.isInteger(q) || p === q) continue;
+            const eps = kk - 1;
+            list.push(plane(whole(`지도 측량 조수가 먼저 두 길의 교차점을 찾아봐요. 한 길은 ${eqn([1, 1], ['x', 'y'], p)}이고 다른 길은 ${eqn([1, kk], ['x', 'y'], q)}${joText(eqn([1, kk], ['x', 'y'], q), '이에요/예요')}. 두 길이 만나는 점을 격자에 찍으세요.`,
+              point(x, y), `아래 식에서 위 식을 빼면 ${num(eps)}y = ${q - p}${jo(q - p, '이라서/라서')} y = ${y}이고 x = ${p} − ${y} = ${x}${jo(x, '이에요/예요')}. 교점은 ${point(x, y)}예요. 더 해 볼 질문: 둘째 식의 y 계수를 1에 더 가깝게 하면 교점은 어떻게 달라질까요?`,
+              '두 길의 식을 나란히 놓고 보면 서로 어떤 점이 다른가요?'), 0, 8));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '315/1', () => { const list = [], R = seeded(3151), KS = [1.1, 1.2, 1.25, 1.4, 1.5, 1.8, 2];
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const c = R(3, 40), del = [0.05, 0.1, 0.2][R(0, 2)], ks = sample(KS, 3, R).sort((u, v) => u - v);
+            const text = kk => `${eqn([1, 1], ['x', 'y'], c)}, ${eqn([1, kk], ['x', 'y'], c)}`;
+            const least = R(0, 1) === 1, ans = text(ks[least ? 2 : 0]), wrong = (least ? [ks[0], ks[1]] : [ks[1], ks[2]]).map(text);
+            list.push(choice(whole(`지도 측량 조수가 이제 예상해 봐요. 아래 연립방정식은 모두 첫째 식이 ${eqn([1, 1], ['x', 'y'], c)}이고 둘째 식의 y 계수만 달라요. 둘째 식의 우변 ${c}${jo(c, '을/를')} ${num(round(c + del, 2))}${jo(round(c + del, 2), '으로/로')} 조금 흔들 때 y가 ${least ? '가장 적게' : '가장 많이'} 달라지는 것을 고르세요.`,
+              ans, `벌어진 정도는 ${ks.map(v => num(round(v - 1, 2))).join(', ')}이고, y의 변화는 ${num(del)} ÷ (벌어진 정도)라서 벌어진 정도가 가장 ${least ? '큰' : '작은'} ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 벌어진 정도를 절반으로 줄이면 y의 변화는 몇 배가 될까요?`,
+              '세 연립방정식의 두 직선을 하나씩 그려 보면 어느 쪽이 가장 나란해 보일까요?'), [ans, ...wrong]));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '315/2', () => { const list = [], R = seeded(3152);
+          for(let t = 0; t < 6000 && list.length < 220; t++){
+            const eps = EPS[R(0, 7)], del = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5][R(0, 7)], y0 = R(1, 12), p = R(2, 20), kk = round(1 + eps, 2);
+            const q0 = round(p + eps * y0, 3), q1 = round(q0 + del, 3), a = round(del / eps, 3), y1 = round(y0 + a, 3);
+            if(!clean(a, 3) || !clean(q0, 2) || a <= 0 || a > 12 || a !== round(a, 2)) continue;
+            list.push(auto(whole(`지도 측량 조수가 확인해요. 두 길은 ${eqn([1, 1], ['x', 'y'], p)}${joText(eqn([1, 1], ['x', 'y'], p), '과/와')} ${eqn([1, kk], ['x', 'y'], q0)}${joText(eqn([1, kk], ['x', 'y'], q0), '이에요/예요')}. 둘째 식의 우변 ${num(q0)}${jo(q0, '을/를')} ${num(q1)}${jo(q1, '으로/로')} 흔들면 y는 얼마나 달라지나요?`,
+              a, `두 식을 빼면 흔들기 전에는 y = ${y0}, 흔든 뒤에는 y = ${num(y1)}${jo(y1, '이라서/라서')} ${num(a)}만큼 달라져요. 더 해 볼 질문: 같은 흔들림에 y가 가장 덜 움직이게 하려면 둘째 식의 y 계수를 어떻게 잡아야 할까요?`,
+              '식을 빼서 y 하나만 남기면 흔들리기 전과 후에 y는 각각 얼마일까요?')));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '315/3', () => { const list = [], E = [0.02, 0.04, 0.05, 0.08, 0.1, 0.16, 0.2, 0.25, 0.4, 0.5, 0.8, 1, 1.25, 2];
+          for(const big of E) for(const small of E){
+            const r = big / small;
+            if(big <= small || !clean(r, 2) || r > 16) continue;
+            const ratio = round(r, 2);
+            list.push(auto(whole(`지도 측량 조수가 규칙을 찾아봐요. 같은 크기로 흔들었을 때 벌어진 정도가 ${num(big)}인 연립방정식과 ${num(small)}인 연립방정식을 견줘요. 벌어진 정도가 ${num(small)}인 쪽은 ${num(big)}인 쪽보다 y의 변화가 몇 배 더 크게 나타나나요?`,
+              ratio, `y의 변화는 흔들림 ÷ 벌어진 정도라서 벌어진 정도에 거꾸로 비례해요. ${num(big)} ÷ ${num(small)} = ${num(ratio)}${jo(ratio, '이라서/라서')} ${num(ratio)}배 더 크게 변해요. 더 해 볼 질문: 벌어진 정도가 0에 아주 가까워지면 해는 어떻게 될까요?`,
+              '두 연립방정식에서 같은 흔들림이 만드는 y의 변화를 각각 어떻게 쓸 수 있을까요?', '배')));
+          }
+          return list; });
+        }
+        return from(pick, draw, '315/4', () => { const list = [];
+        for(const eps of [0.05, 0.1, 0.2, 0.25, 0.5]) for(const T of [2, 3, 4, 5, 6, 8, 10]){
+          const a = round(eps * T, 3);
+          if(!clean(a, 3)) continue;
+          list.push(auto(whole(`지도 측량 조수가 마지막으로 만약을 실험해요. 벌어진 정도가 ${num(eps)}인 연립방정식에서 해 y가 ${T}보다 더 달라지면 안 돼요. 만약 둘째 식의 우변을 재는 오차(흔들림)를 얼마까지 허용할 수 있나요?`,
+            a, `y가 달라지는 양은 흔들림 ÷ ${num(eps)}${jo(eps, '이라서/라서')} 흔들림 ÷ ${num(eps)}${jo(eps, '이/가')} ${T} 이하이면 돼요. 그래서 흔들림은 ${num(eps)} × ${T} = ${num(a)}까지 허용해요. 더 해 볼 질문: y가 달라지는 한도는 그대로 두고 벌어진 정도만 바꾸면 허용 오차는 어떤 규칙으로 바뀔까요?`,
+            '해 y가 달라지는 양과 흔들림, 벌어진 정도 사이에는 어떤 관계가 보이나요?')));
+        }
+        return list; });
+      }
+    }),
+    316: integerBoss({
+      name: '세 선이 한 점에서 만나야 버티는 삼각 지붕', rounds: 5, sec: 270,
+      story: '나라면 삼각형 판 위에 아무렇게나 선을 세 줄 그었을 때 한 점에서 만난다고 믿을까요? 삼각 지붕 목수가 된 여러분이 어떤 비율일 때 세 선이 한 점에서 만나는지 직접 찾아 보세요.',
+      card: '체바 정리 · 삼각형 ABC에서 꼭짓점 A, B, C로부터 마주 보는 변 위의 점 D(BC 위), E(CA 위), F(AB 위)로 그은 세 선분 AD, BE, CF가 한 점에서 만나는 것은 (BD ÷ DC) × (CE ÷ EA) × (AF ÷ FB) = 1일 때뿐이에요. 세 비를 모두 1로 두면 세 선분은 중선이라서 무게중심에서 만나요. 곱이 1이 아니면 세 선분은 한 점에서 만나지 않고 작은 삼각형을 만들어요. 한 비를 바꾸면 곱이 1이 되도록 다른 비를 알맞게 바꿔야 해요. 꼭짓점 좌표가 주어진 삼각형의 무게중심은 세 꼭짓점 좌표의 평균이에요.',
+      note: '세 비의 곱 · 길이 · 바꾼 비는 소수나 정수로 적고, 한 점에서 만나는 보기는 눌러서 고르고, 만나는 점은 좌표평면에 찍어요.',
+      theme: { icon: '🪁', accent: '#A5F3FC', tint: '#083344' },
+      make(k, pick, draw){
+        const fr = (n, d) => { const g = gcd(n, d); return d / g === 1 ? String(n / g) : `${d / g}분의 ${n / g}`; };
+        if(k === 0){
+          return from(pick, draw, '316/0', () => { const list = [], R = seeded(3160);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const [bd, dc, ce, ea, af, fb] = [0, 0, 0, 0, 0, 0].map(() => R(1, 6));
+            const nu = bd * ce * af, de = dc * ea * fb, P = nu / de;
+            if(nu === de || !clean(P, 2) || P < 0.2 || P > 8 || bd === dc) continue;
+            list.push(auto(whole(`삼각 지붕 목수가 먼저 세 선을 살펴봐요. 삼각형 ABC에서 BD = ${bd}, DC = ${dc}, CE = ${ce}, EA = ${ea}, AF = ${af}, FB = ${fb}${jo(fb, '이에요/예요')}. 세 비 BD ÷ DC, CE ÷ EA, AF ÷ FB를 모두 곱하면 얼마인가요?`,
+              P, `곱은 (${bd} × ${ce} × ${af}) ÷ (${dc} × ${ea} × ${fb}) = ${nu} ÷ ${de} = ${num(P)}${jo(P, '이에요/예요')}. 곱이 1이 아니라서 세 선분은 한 점에서 만나지 않아요. 더 해 볼 질문: 세 비 가운데 하나만 바꿔서 곱을 1로 만들려면 어느 비를 몇 배 해야 할까요?`,
+              '세 비를 각각 분수로 나타내 보면 어떤 모양일까요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '316/1', () => { const list = [], R = seeded(3161);
+          const OBJ = ['삼각형 지붕판', '삼각 깃발', '삼각 타일', '삼각 천막', '삼각 돛', '삼각 선반', '삼각 간판', '삼각 지붕틀', '삼각 모형', '삼각 방패', '삼각 쿠션', '삼각 책갈피'];
+          const CL = ['세 선분이 한 점에서 만나는 것을 고르세요.', '세 선분이 한 점에서 만나도록 비를 맞춘 것을 고르세요.', '세 선분을 그었을 때 한 점에 모이는 것을 고르세요.'];
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const [u, v, w] = sample(range(2, 9), 3, R), cyc = R(0, 1) ? [v, w, u] : [w, u, v];
+            const text = rs => `BD ÷ DC = ${rs[0][0]} ÷ ${rs[0][1]}, CE ÷ EA = ${rs[1][0]} ÷ ${rs[1][1]}, AF ÷ FB = ${rs[2][0]} ÷ ${rs[2][1]}`;
+            const good = [[u, cyc[0]], [v, cyc[1]], [w, cyc[2]]];
+            const mutate = (rs, i) => { const r2 = rs.map(x => x.slice()), j = R(0, 1); let nv; do { nv = R(2, 9); } while(nv === r2[i][j]); r2[i][j] = nv; return r2; };
+            const ok = rs => rs[0][0] * rs[1][0] * rs[2][0] !== rs[0][1] * rs[1][1] * rs[2][1] && rs.every(x => x[0] !== x[1]);
+            const wr = wrongsFrom(R, good, mutate, ok);
+            if(!wr) continue;
+            const opts = [good, ...wr].map(text), ans = opts[0];
+            list.push(choice(whole(`삼각 지붕 목수가 이제 예상해 봐요. ${OBJ[R(0, 11)]} ABC의 세 변 위에 점 D, E, F를 잡고 세 선분 AD, BE, CF를 그으려 해요. 다음 가운데 ${CL[R(0, 2)]}`,
+              ans, `세 비를 곱하면 ${ans}에서는 (${u} × ${v} × ${w}) ÷ (${cyc.join(' × ')}) = 1이라서 한 점에서 만나요. 나머지 보기는 곱이 1이 아니라서 만나지 않아요. 더 해 볼 질문: 정답의 세 비를 모두 거꾸로 뒤집으면 곱은 어떻게 될까요?`,
+              '한 점에서 만나는 보기라면 세 비의 위쪽 수와 아래쪽 수는 어떤 모습으로 짝지어져 있을까요?'), opts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '316/2', () => { const list = [], R = seeded(3162);
+          for(let t = 0; t < 12000 && list.length < 240; t++){
+            const [bd, dc, ce, ea] = [0, 0, 0, 0].map(() => R(1, 6));
+            const nu = dc * ea, de = bd * ce, g = gcd(nu, de), u = nu / g, v = de / g, tt = R(1, 5), L = (u + v) * tt, AF = u * tt;
+            if(u === v || u + v > 14 || bd === dc || ce === ea || L > 48) continue;
+            list.push(whole(`삼각 지붕 목수가 확인해요. 삼각형 ABC에서 BD = ${bd}, DC = ${dc}, CE = ${ce}, EA = ${ea}이고 변 AB의 길이는 ${L}${jo(L, '이에요/예요')}. 세 선분 AD, BE, CF가 한 점에서 만나게 점 F를 잡으면 AF의 길이는 얼마인가요?`,
+              AF, `세 비의 곱이 1이어야 하므로 AF ÷ FB = (${dc} × ${ea}) ÷ (${bd} × ${ce}) = ${u} ÷ ${v}${jo(v, '이에요/예요')}. AB = ${L}${jo(L, '을/를')} ${u} : ${v}${jo(v, '으로/로')} 나누면 AF = ${AF}${jo(AF, '이에요/예요')}. 더 해 볼 질문: ${R(0, 1) ? 'BD를 두 배로 늘리면 AF는 어떻게 달라져야 할까요?' : 'FB의 길이를 구한 뒤 AF와 합쳐 AB가 되는지 확인해 보면 어떨까요?'}`,
+              '세 선분이 한 점에서 만날 때 세 비의 곱은 얼마였나요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '316/3', () => { const list = [], R = seeded(3163);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const A = [R(-5, 5), R(-5, 5)], B = [R(-5, 5), R(-5, 5)], C = [R(-5, 5), R(-5, 5)];
+            const sx = A[0] + B[0] + C[0], sy = A[1] + B[1] + C[1];
+            if(sx % 3 || sy % 3 || (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) === 0) continue;
+            const g = [sx / 3, sy / 3];
+            list.push(plane(whole(`삼각 지붕 목수가 규칙을 찾아봐요. 삼각형 ABC의 꼭짓점이 A${point(...A)}, B${point(...B)}, C${point(...C)}예요. 세 비 BD ÷ DC, CE ÷ EA, AF ÷ FB를 모두 1로 두고 세 선분을 그으면 한 점에서 만나요. 그 점을 격자에 찍으세요.`,
+              point(...g), `세 비가 모두 1이면 세 선분은 중선이라서 무게중심에서 만나요. 무게중심은 꼭짓점 좌표의 평균이라서 x는 (${signed(A[0])} + ${par(B[0])} + ${par(C[0])}) ÷ 3 = ${signed(g[0])}, y는 (${signed(A[1])} + ${par(B[1])} + ${par(C[1])}) ÷ 3 = ${signed(g[1])}이니 ${point(...g)}예요. 더 해 볼 질문: 세 비 가운데 하나만 바꾸면 세 선분은 어떻게 될까요?`,
+              '세 비가 모두 1이면 각 선분은 마주 보는 변을 어떻게 나눌까요?'), -6, 6));
+          }
+          return list; });
+        }
+        return from(pick, draw, '316/4', () => { const list = [], VS = [0.5, 1, 2, 3, 4, 5, 6, 0.25, 0.2];
+        for(const m1 of VS) for(const m2 of VS) for(const r3 of [0.25, 0.4, 0.5, 1, 1.5, 2, 3, 0.2, 0.8]){
+          const a = round(r3 * m1 / m2, 4);
+          if(m1 === m2 || !clean(a, 3) || a === r3 || a > 20) continue;
+          list.push(auto(whole(`삼각 지붕 목수가 마지막으로 만약을 실험해요. 처음에 BD ÷ DC = ${num(m1)}, AF ÷ FB = ${num(r3)}${jo(r3, '으로/로')} 세 선분이 한 점에서 만났어요. BD ÷ DC를 ${num(m2)}${jo(m2, '으로/로')} 바꾸고 CE ÷ EA는 그대로 둔다면, 다시 한 점에서 만나려면 AF ÷ FB는 얼마여야 하나요?`,
+            a, `한 점에서 만나려면 세 비의 곱이 늘 1이어야 해요. BD ÷ DC가 ${num(m1)}에서 ${num(m2)}${jo(m2, '으로/로')} 바뀌면 곱이 (${num(m2)} ÷ ${num(m1)})배가 되니 AF ÷ FB는 ${num(r3)} × ${num(m1)} ÷ ${num(m2)} = ${num(a)}${jo(a, '으로/로')} 바꿔야 해요. 더 해 볼 질문: 같은 일을 CE ÷ EA를 바꿔서 하려면 그 값은 어떻게 정해야 할까요?`,
+            '곱이 1로 유지되려면 한 비가 커진 만큼 다른 비는 어떻게 되어야 할까요?')));
+        }
+        return list; });
+      }
+    }),
+    317: integerBoss({
+      name: '바깥에서 자르면 부호가 바뀌는 널빤지 공방', rounds: 5, sec: 270,
+      story: '나라면 한 직선이 삼각형의 세 변을 모두 안쪽에서 자를 수 있다고 믿을까요? 직선 측량 탐정이 된 여러분이 부호 있는 비로 세 점이 한 직선 위에 놓일 조건을 직접 찾아 보세요.',
+      card: '메넬라우스 정리 · 한 직선이 삼각형 ABC의 세 변(또는 연장선)과 F(AB 위), D(BC 위), E(CA 위)에서 만날 때 (AF ÷ FB) × (BD ÷ DC) × (CE ÷ EA) = −1이에요. 점이 변 위(안쪽)에 있으면 비는 양수, 변의 연장선 위(바깥쪽)에 있으면 비를 음수로 적어요. 곱이 −1이면 음수인 비가 한 개 또는 세 개라서, 직선은 세 변을 모두 안쪽에서 자를 수 없어요. 곱이 1이면 한 직선이 아니라 한 점에서 만나는 경우(체바)예요. 수직선 위의 두 점 A, B를 AF ÷ FB = r로 나누는 점 F는 (A + r × B) ÷ (1 + r)이고, r이 음수이면 F는 선분 AB의 바깥에 놓여요.',
+      note: '부호까지 소수로 적고, 연장선 위의 점은 개수로 적고, 한 직선 위의 세 점은 보기를 눌러 고르고, 나눈 점은 수직선에 찍어요.',
+      theme: { icon: '🧿', accent: '#93C5FD', tint: '#172554' },
+      make(k, pick, draw){
+        const MAG = [0.125, 0.2, 0.25, 0.5, 2, 4, 5, 8, 10];
+        const triples = () => { const out = [];
+          for(const x of MAG) for(const y of MAG) for(const z of MAG) if(Math.abs(x * y * z - 1) < 1e-9 && !(x === y && y === z)) out.push([x, y, z]);
+          return out; };
+        const SIGNS = [[-1, 1, 1], [1, -1, 1], [1, 1, -1], [-1, -1, -1]];
+        const NAMES = ['AF ÷ FB', 'BD ÷ DC', 'CE ÷ EA'];
+        const fr = (n, d) => { const g = gcd(Math.abs(n), d); n /= g; d /= g; return d === 1 ? signed(n) : `${n < 0 ? '−' : ''}${d}분의 ${Math.abs(n)}`; };
+        if(k === 0){
+          return from(pick, draw, '317/0', () => { const list = [], R = seeded(3170), TR = triples();
+          for(let t = 0; t < 3000 && list.length < 240; t++){
+            const [x, y, z] = TR[R(0, TR.length - 1)], sg = SIGNS[R(0, 3)], v = [x * sg[0], y * sg[1], z * sg[2]], neg = sg.filter(s => s < 0).length, inside = R(0, 1) === 1, n = inside ? 3 - neg : neg;
+            if(neg === 1 && R(0, 1) === 1){
+              const ng = v.find(s => s < 0), others = v.filter(s => s > 0), pos = round(others[0] * others[1], 4), askSum = false, a2 = askSum ? round(pos + Math.abs(ng), 4) : pos;
+              if(!clean(a2, 3) || !clean(pos, 3)) continue;
+              const ni = v.indexOf(ng);
+              list.push(auto(whole(`직선 측량 탐정이 먼저 부호를 살펴봐요. 한 직선이 삼각형 ABC의 세 변과 만나는데 연장선 위에 있는 점은 하나뿐이고 그 점의 ${NAMES[ni]} = ${num(ng)}${jo(ng, '이에요/예요')}. 변 위에 있는 나머지 두 점의 비를 곱하면 얼마인가요?`,
+                a2, `세 점이 한 직선 위에 있으면 세 비의 곱이 −1이라서 ${par(ng)} × (나머지 두 비의 곱) = −1이에요. 그래서 나머지 두 비의 곱은 −1 ÷ ${par(ng)} = ${num(pos)}${askSum ? jo(pos, '이고/고') : jo(pos, '이에요/예요')}${askSum ? `, 여기에 ${num(Math.abs(ng))}${jo(Math.abs(ng), '을/를')} 더하면 ${num(pos)} + ${num(Math.abs(ng))} = ${num(a2)}${jo(a2, '이에요/예요')}` : ''}. 더 해 볼 질문: 연장선 위의 비의 크기와 변 위 두 비의 곱 사이에는 어떤 관계가 있을까요?`,
+                '세 비의 곱이 −1이라는 사실에서, 음수인 비 하나와 나머지 두 비 사이에 어떤 크기의 관계가 생길지 어림해 볼 수 있나요?')));
+              continue;
+            }
+            list.push(whole(`직선 측량 탐정이 먼저 부호를 살펴봐요. 한 직선이 삼각형 ABC와 만나는 세 점에서 ${NAMES.map((nm, i) => `${nm} = ${num(v[i])}`).join(', ')}${jo(v[2], '이에요/예요')}. 세 점 가운데 ${inside ? '변 위(안쪽)' : '변의 연장선 위(바깥쪽)'}에 있는 점은 몇 개인가요?`,
+              n, `세 비의 곱은 ${v.map(num).join(' × ')} = −1이고, 음수인 비가 ${neg}개이므로 연장선 위의 점은 ${neg}개, 변 위의 점은 ${3 - neg}개예요. 그래서 ${inside ? '변 위' : '연장선 위'}의 점은 ${n}개예요. 더 해 볼 질문: 연장선 위의 점이 0개나 2개인 직선은 왜 만들 수 없을까요?`,
+              '변 위에 있는 점과 연장선 위에 있는 점은 비의 부호가 어떻게 다를까요?', '개'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '317/1', () => { const list = [], R = seeded(3171);
+          const OBJ = ['삼각 널빤지', '삼각 합판', '삼각 철판', '삼각 천', '삼각 유리판', '삼각 카펫', '삼각 도면', '삼각 표지판', '삼각 지붕판', '삼각 깃발'], CL = ['한 직선 위에 있는 것을 고르세요.', '한 직선 위에 놓이는 것을 고르세요.', '한 직선에 나란히 서는 것을 고르세요.'];
+          for(let t = 0; t < 6000 && list.length < 240; t++){
+            const a = R(2, 9), b = R(2, 9), sgn = SIGNS[R(0, 3)], pos = R(0, 2);
+            let vals = [[a, 1], [b, 1], [1, a * b]];
+            vals = [vals[pos], vals[(pos + 1) % 3], vals[(pos + 2) % 3]];
+            const good = vals.map((vv, i) => [sgn[i] * vv[0], vv[1]]);
+            const mutate = (rs, i) => { const r2 = rs.map(x => x.slice()), op = R(0, 2); if(op === 0) r2[i][0] = -r2[i][0]; else { let nv; do { nv = R(1, 9); } while(nv === Math.abs(r2[i][op - 1])); r2[i][op - 1] = op === 1 ? nv * Math.sign(r2[i][0]) : nv; } return r2; };
+            const ok = rs => rs[0][0] * rs[1][0] * rs[2][0] + rs[0][1] * rs[1][1] * rs[2][1] !== 0 && rs.every(x => x[0] !== 0 && Math.abs(x[0]) !== x[1]);
+            const wr = wrongsFrom(R, good, mutate, ok);
+            if(!wr) continue;
+            const text = rs => NAMES.map((nm, i) => `${nm} = ${fr(rs[i][0], rs[i][1])}`).join(', ');
+            const opts = [good, ...wr].map(text);
+            if(new Set(opts).size < 4) continue;
+            list.push(choice(whole(`직선 측량 탐정이 이제 예상해 봐요. ${OBJ[R(0, 9)]} ABC에 직선을 한 줄 그어요. 부호 있는 세 비(점이 변의 바깥이면 음수)를 써서, 직선과 세 변이 만나는 세 점이 ${CL[R(0, 2)]}`,
+              opts[0], `세 점이 한 직선 위에 있으려면 세 비의 곱이 −1이어야 해요. ${opts[0]}에서는 곱이 −1이고, 다른 보기는 곱이 1이거나 −1이 아니에요. 더 해 볼 질문: 곱이 1이 되는 보기는 어떤 정리의 조건일까요?`,
+              '세 비의 부호가 이렇게 놓이면 직선이 변을 안쪽에서 몇 번, 바깥쪽에서 몇 번 자르게 될까요?'), opts));
+          }
+          return list; });
+        }        if(k === 2){
+          return from(pick, draw, '317/2', () => { const list = [], R = seeded(3172), TR = triples();
+          for(let t = 0; t < 3000 && list.length < 240; t++){
+            const [x, y, z] = TR[R(0, TR.length - 1)], sg = SIGNS[R(0, 3)], v = [x * sg[0], y * sg[1], z * sg[2]], miss = R(0, 2);
+            const known = [0, 1, 2].filter(i => i !== miss), a = v[miss];
+            list.push(auto(whole(`직선 측량 탐정이 확인해요. 세 점이 한 직선 위에 있고 ${known.map(i => `${NAMES[i]} = ${num(v[i])}`).join(', ')}${jo(v[known[1]], '이에요/예요')}. ${NAMES[miss]}의 값은 부호까지 얼마인가요?`,
+              a, `곱이 −1이므로 ${known.map(i => par(v[i])).join(' × ')} × (${NAMES[miss]}) = −1이에요. 그래서 ${NAMES[miss]} = ${num(a)}이고 ${a < 0 ? '음수라서 그 점은 변의 연장선 위(바깥쪽)에 있어요' : '양수라서 그 점은 변 위(안쪽)에 있어요'}. 더 해 볼 질문: 세 점 가운데 연장선 위에 있는 점은 몇 개일까요?`,
+              '두 비를 알 때 곱이 −1이 되려면 남은 비는 부호와 크기가 어때야 할까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '317/3', () => { const list = [], R = seeded(3173);
+          for(let t = 0; t < 6000 && list.length < 220; t++){
+            const A = R(-4, 4), B = R(-4, 4), r = [2, 3, 0.5, -2, -3, -0.5, -1.5][R(0, 6)];
+            if(A === B) continue;
+            const F = (A + r * B) / (1 + r);
+            if(!isInt(F) || Math.abs(F) > 10 || Math.round(F) === A || Math.round(F) === B) continue;
+            list.push(line(whole(`직선 측량 탐정이 규칙을 찾아봐요. 수직선 위에 점 A는 ${signed(A)}, 점 B는 ${signed(B)}에 있어요. 부호 있는 비 AF ÷ FB(F가 선분 AB의 바깥에 있으면 음수)가 ${num(r)}인 점 F의 위치를 수직선에 찍으세요.`,
+              Math.round(F), `F = (A + r × B) ÷ (1 + r)에 넣으면 (${signed(A)} + ${parN(r)} × ${par(B)}) ÷ (1 + ${parN(r)}) = ${signed(Math.round(F))}${jo(Math.round(F), '이에요/예요')}. ${r < 0 ? '비가 음수라서 F는 선분 AB의 바깥에 놓여요' : '비가 양수라서 F는 선분 AB 안쪽에 놓여요'}. 더 해 볼 질문: 비의 부호를 바꾸면 F는 어디로 옮겨 갈까요?`,
+              '비의 부호가 양수일 때와 음수일 때, F는 선분 AB의 어느 쪽에 놓일까요?'), -12, 12, 1));
+          }
+          return flat(list, x => x.a, 8, R); });
+        }
+        return from(pick, draw, '317/4', () => { const list = [], VS = [0.5, 2, 4, 5, 8, 10, 0.25, 1.25, 2.5, 0.4, 0.8];
+        for(const x of VS) for(const y of VS){
+          const c1 = round(1 / (x * y), 4), a = round(2 * c1, 4);
+          if(!clean(c1, 3) || !clean(a, 3) || a === x || a === y) continue;
+          list.push(auto(whole(`직선 측량 탐정이 마지막으로 만약을 실험해요. 삼각형 ABC에서 AF ÷ FB = ${num(x)}, BD ÷ DC = ${num(y)}${jo(y, '으로/로')} 두 점을 정했어요. 세 선분이 한 점에서 만나게 하는 CE ÷ EA와 세 점이 한 직선 위에 있게 하는 CE ÷ EA를 각각 구한다면, 두 값의 차(큰 값 − 작은 값)는 얼마인가요?`,
+            a, `체바에서는 곱이 1이므로 CE ÷ EA = 1 ÷ (${num(x)} × ${num(y)}) = ${num(c1)}이고 메넬라우스에서는 곱이 −1이므로 −${num(c1)}${jo(c1, '이에요/예요')}. 두 값의 차는 ${num(c1)} − (−${num(c1)}) = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 두 값의 합은 왜 늘 0일까요?`,
+            '체바 정리의 곱과 메넬라우스 정리의 곱은 부호가 어떻게 다른가요?')));
+        }
+        return list; });
+      }
+    }),
+    318: integerBoss({
+      name: '중심이 넷이나 되는 삼각형 중심 찾기 사무소', rounds: 5, sec: 270,
+      story: '삼각형의 «중심»은 하나뿐일까요, 여러 개일까요? 삼각형 중심 탐정이 된 여러분이 무게중심 · 외심 · 수심 · 내심이 어디에 놓이고 언제 한 점으로 모이는지 직접 찾아 보세요.',
+      card: '삼각형의 중심 · 무게중심 G는 세 중선이 만나는 점으로, 각 중선을 꼭짓점 쪽에서 2 : 1로 나눠요. 외심 O는 세 변의 수직이등분선이 만나는 점이고 세 꼭짓점에서 같은 거리에 있어요. 수심 H는 세 높이가 만나는 점, 내심 I는 세 각의 이등분선이 만나는 점이에요. 가장 큰 각이 예각이면 외심은 삼각형 안, 직각이면 가장 긴 변(빗변)의 한가운데, 둔각이면 삼각형 밖에 있어요. 가장 큰 각은 가장 긴 변의 제곱과 나머지 두 변의 제곱의 합을 견줘서 알아요(더 작으면 예각, 같으면 직각, 더 크면 둔각). 직각삼각형에서는 수심이 직각인 꼭짓점이고 외접원의 반지름이 빗변의 절반이에요. 네 중심이 한 점이 되는 것은 정삼각형일 때뿐이에요.',
+      note: '외심은 좌표평면에 찍고, 외심의 위치는 보기를 눌러 고르고, 길이와 좌표는 숫자로 적어요.',
+      theme: { icon: '🪀', accent: '#D8B4FE', tint: '#3B0764' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '318/0', () => { const list = [], R = seeded(3180);
+          for(let t = 0; t < 5000 && list.length < 240; t++){
+            const x0 = R(-3, 3), y0 = R(-3, 3), p = R(1, 3), qq = R(1, 3), sx = R(0, 1) ? 1 : -1, sy = R(0, 1) ? 1 : -1;
+            const V = [x0, y0], P = [x0 + 2 * p * sx, y0], Q = [x0, y0 + 2 * qq * sy], center = [x0 + p * sx, y0 + qq * sy];
+            if([...V, ...P, ...Q].some(v => Math.abs(v) > 6)) continue;
+            const names = shuffle(['A', 'B', 'C'], R), pts = { [names[0]]: V, [names[1]]: P, [names[2]]: Q };
+            const text = ['A', 'B', 'C'].map(n => `${n}${point(...pts[n])}`).join(', ');
+            list.push(plane(whole(`삼각형 중심 탐정이 먼저 중심을 찾아봐요. 삼각형 ABC의 꼭짓점이 ${text}${'예요'}. 세 꼭짓점에서 같은 거리에 있는 점(외심)을 격자에 찍으세요.`,
+              point(...center), `${names[0]}에서 두 변이 각각 x축과 y축에 나란해서 직각이에요. 직각삼각형의 외심은 빗변 ${names[1]}${names[2]}의 한가운데라서 ${point(...center)}예요. 더 해 볼 질문: 이 삼각형의 수심은 어디에 있을까요?`,
+              '이 삼각형에서 두 변은 어느 축과 나란한가요? 그러면 어느 각이 특별해 보이나요?'), -6, 6));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['삼각형 안', '가장 긴 변 위', '삼각형 밖'];
+          const verdict = pick(verdicts), v = verdicts.indexOf(verdict);
+          return from(pick, draw, verdictKey('318/1', verdicts, verdict), () => { const list = [], R = seeded(3181 + v);
+          for(let t = 0; t < 20000 && list.length < 200; t++){
+            const m = R(1, 4), sides = [R(2, 13), R(2, 13), R(2, 13)].sort((p, q) => p - q);
+            const [a, b, c] = sides;
+            if(c >= a + b) continue;
+            const diff = c * c - a * a - b * b, kind = diff < 0 ? 0 : diff === 0 ? 1 : 2;
+            if(kind !== v || (kind === 0 && (c - a < 1 || a === b))) continue;
+            const shown = shuffle(sides, R), cmp = ['더 작아서 가장 큰 각이 예각', '같아서 가장 큰 각이 직각', '더 커서 가장 큰 각이 둔각'][kind];
+            const tail = ['가장 큰 각이 얼마나 더 커지면 외심이 변 위로 올라갈까요?', '가장 큰 각이 90°보다 커지면 외심은 어디로 옮겨 갈까요?', '가장 큰 각이 줄어 직각이 되면 외심은 어디에 놓일까요?'][kind];
+            const RS = ['가장 큰 각이 예각이에요', '가장 큰 각이 직각이에요', '가장 큰 각이 둔각이에요'];
+            const M318 = [
+              [['세 변의 길이가 모두 같아서', (p, q, s) => p === q && q === s], ['가장 짧은 변이 가장 긴 변의 절반보다 짧아서', (p, q, s) => 2 * p < s], ['세 변의 길이가 모두 서로 달라서', (p, q, s) => p !== q && q !== s]],
+              [['두 변의 길이가 같아서', (p, q, s) => p === q || q === s], ['세 변의 길이가 모두 홀수여서', (p, q, s) => p % 2 && q % 2 && s % 2], ['가장 긴 변의 길이가 짝수여서', (p, q, s) => s % 2 === 0]],
+              [['두 변의 길이가 같아서', (p, q, s) => p === q || q === s], ['가장 짧은 변이 가장 긴 변의 절반보다 길어서', (p, q, s) => 2 * p > s], ['세 변의 길이를 모두 더하면 홀수여서', (p, q, s) => (p + q + s) % 2]],
+            ];
+            const box = verdictBox(R, verdicts, v, RS, M318, [a, b, c]);
+            if(!box) continue;
+            const lab = i => (i === v ? box.ans : `${verdicts[i]} (${RS[i]})`), opts318 = box.opts;
+            list.push(choice(whole(`삼각형 중심 탐정이 이제 예상해 봐요. 세 변의 길이가 ${shown.join(', ')}인 삼각형에서 외심(세 꼭짓점에서 같은 거리에 있는 점)은 어디에 있고 왜 그런가요? 알맞은 것을 고르세요.`,
+              box.ans, `가장 긴 변의 제곱 ${c * c}${jo(c * c, '과/와')} 나머지 두 변의 제곱의 합 ${a * a} + ${b * b} = ${a * a + b * b}${jo(a * a + b * b, '을/를')} 견주면 ${cmp}이라서 알맞은 것은 ${box.ans}${joText(box.ans, '이에요/예요')}. 더 해 볼 질문: ${tail}`,
+              '가장 큰 각이 점점 커질 때 외심은 삼각형의 어디에서 어디로 움직일까요?'), opts318));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '318/2', () => { const list = [];
+          for(let m = 6; m <= 90; m += 3) for(const which of ['AG', 'GM']){
+            const ag = m * 2 / 3, gm = m / 3, a = which === 'AG' ? ag : gm;
+            list.push(whole(`삼각형 중심 탐정이 확인해요. 삼각형 ABC에서 꼭짓점 A와 변 BC의 중점 M을 잇는 중선 AM의 길이가 ${m}${jo(m, '이에요/예요')}. 무게중심 G가 선분 AM 위에 있을 때 ${which}의 길이는 얼마인가요?`,
+              a, `무게중심은 중선을 꼭짓점 쪽에서 2 : 1로 나눠요. 그래서 AG = ${m} × 2 ÷ 3 = ${ag}${jo(ag, '이고/고').replace(/고$/, '고')}, GM = ${m} ÷ 3 = ${gm}${jo(gm, '이에요/예요')}. 더 해 볼 질문: 세 중선의 길이가 모두 같은 삼각형은 어떤 삼각형일까요?`,
+              '중선 AM 위에 점 G를 찍으면 AG와 GM의 길이 사이에는 어떤 관계가 보이나요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '318/3', () => { const list = [];
+          for(const [x, y, z] of [[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25], [20, 21, 29], [9, 40, 41], [12, 35, 37], [4, 3, 5], [12, 5, 13], [15, 8, 17], [24, 7, 25]]) for(const m of [1, 2, 3, 4, 5, 6, 8, 10]){
+            const a = x * m, b = y * m, c = z * m, r = c / 2;
+            if(c > 100) continue;
+            list.push(auto(whole(`삼각형 중심 탐정이 규칙을 찾아봐요. 직각삼각형에서 직각을 낀 두 변의 길이가 ${a}${jo(a, '과/와')} ${b}${jo(b, '이에요/예요')}. 외심에서 한 꼭짓점까지의 거리(외접원의 반지름)는 얼마인가요?`,
+              r, `빗변의 제곱은 ${a}<sup>2</sup> + ${b}<sup>2</sup> = ${c * c}${jo(c * c, '이라서/라서')} 빗변의 길이는 ${c}${jo(c, '이에요/예요')}. 직각삼각형의 외심은 빗변의 한가운데라서 반지름은 ${c} ÷ 2 = ${num(r)}${jo(r, '이에요/예요')}. 더 해 볼 질문: 직각이 아닌 삼각형에서 외심의 자리는 어떻게 찾을 수 있을까요?`,
+              '직각삼각형의 외접원 중심은 어디쯤 있을까요? 그림을 그려 보면 무엇이 보이나요?')));
+          }
+          return list; });
+        }
+        return from(pick, draw, '318/4', () => { const list = [];
+        for(let w = 2; w <= 9; w++) for(let h = w + 1; h <= 24; h++){
+          const kk = (h * h - w * w) / (2 * h);
+          if(!clean(kk, 2) || Math.abs(kk) > 14 || kk === 0 || h === w) continue;
+          list.push(auto(whole(`삼각형 중심 탐정이 마지막으로 만약을 실험해요. 두 꼭짓점 ${`A${point(-w, 0)}`}, B${point(w, 0)}를 고정하고 꼭짓점 C를 ${point(0, h)} 자리로 옮겨요. 이때 외심의 y좌표는 얼마인가요?`,
+            kk, `외심은 y축 위의 점 (0, k)이고 A와 C까지 거리가 같아서 ${w}<sup>2</sup> + k<sup>2</sup> = (${h} − k)<sup>2</sup>이에요. 풀면 k = (${h * h} − ${w * w}) ÷ ${2 * h} = ${num(kk)}${jo(kk, '이에요/예요')}. 더 해 볼 질문: C를 더 낮게 옮겨 C의 높이가 ${w}보다 작아지면 외심의 y좌표는 어떻게 될까요?`,
+            '이 삼각형은 어느 직선을 중심으로 좌우가 같은 모양인가요? 외심은 그 위에서 어디쯤 있을까요?')));
+        }
+        return list; });
+      }
+    }),
+    319: integerBoss({
+      name: '세 중심이 한 줄에 서는 오일러 직선 관측소', rounds: 5, sec: 270,
+      story: '나라면 삼각형을 아무리 찌그러뜨려도 세 중심이 늘 한 줄에 선다는 말을 믿을까요? 오일러 직선 관측자가 된 여러분이 세 중심 사이의 거리가 어떻게 나뉘는지 직접 확인해 보세요.',
+      card: '오일러 직선 · 어떤 삼각형에서도 외심 O, 무게중심 G, 수심 H는 한 직선 위에 있고, G는 O와 H 사이를 OG : GH = 1 : 2로 나눠요. 그래서 GH = 2 × OG이고 OH = 3 × OG이며, 좌표로는 G = (2 × O + H) ÷ 3(각 성분마다)이에요. 삼각형을 같은 모양으로 몇 배 늘리면 모든 길이가 그 배수가 되지만 비 1 : 2는 그대로예요. 내심 I는 이 직선 위에 항상 있지는 않고, 이등변삼각형(정삼각형 제외)일 때 대칭축이 오일러 직선이라서 I도 그 위에 있어요. 정삼각형에서는 네 중심이 한 점이에요.',
+      note: '길이와 좌표는 숫자로 적고, 내심이 직선 위에 있는 삼각형은 보기를 눌러 고르고, 무게중심의 자리는 수직선에 찍어요.',
+      theme: { icon: '🥏', accent: '#86EFAC', tint: '#052E16' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '319/0', () => { const list = [], R = seeded(3190), OGS = [0.5, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 6];
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const og = sample(OGS, 4, R), gh = og.map(x => round(2 * x, 2));
+            list.push(auto(whole(`오일러 직선 관측자가 먼저 표를 살펴봐요. 세 삼각형에서 외심 O, 무게중심 G, 수심 H 사이의 거리를 재었더니 아래와 같았어요. 표의 규칙으로 OG가 ${num(og[3])}인 넷째 삼각형의 GH를 구하세요.<br>${table('세 삼각형에서 잰 길이', ['삼각형', 'OG', 'GH'], [0, 1, 2].map(i => [['가', '나', '다'][i], num(og[i]), num(gh[i])]))}`,
+              gh[3], `표에서 GH는 OG의 두 배예요. 그래서 넷째 삼각형의 GH = ${num(og[3])} × 2 = ${num(gh[3])}${jo(gh[3], '이에요/예요')}. 더 해 볼 질문: OH는 OG의 몇 배일까요?`,
+              '표의 세 줄에서 OG가 바뀔 때 GH는 어떻게 따라 바뀌나요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const objs = ['삼각형 지붕틀', '삼각 깃발', '삼각 타일', '삼각 표지판', '삼각 돛', '삼각자', '삼각 모형', '삼각 방패', '삼각 쿠션', '삼각 지도판', '삼각 장식', '삼각 책갈피'];
+          return from(pick, draw, '319/1', () => { const list = [], R = seeded(3191);
+          const CL = ['정삼각형이 아닌 것 가운데 내심이 오일러 직선 위에 있는 것을 고르세요.', '정삼각형이 아닌 것 가운데 내심 I가 O, G, H와 한 직선에 놓이는 것을 고르세요.', '정삼각형이 아닌 것 가운데 네 중심이 모두 한 직선 위에 오는 것을 고르세요.'];
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const a = R(3, 14), b = R(2, 2 * a - 1);
+            if(a === b) continue;
+            const good = shuffle([a, a, b], R);
+            const mutate = (s, i) => { const s2 = s.slice(); let nv; do { nv = R(2, 16); } while(nv === s2[i]); s2[i] = nv; return s2; };
+            const ok = s => new Set(s).size === 3 && Math.max(...s) < s.reduce((p, q) => p + q, 0) - Math.max(...s);
+            const wr = wrongsFrom(R, good, mutate, ok);
+            if(!wr) continue;
+            const opts = [good, ...wr].map(s => `세 변이 ${s.join(' · ')}`), obj = objs[R(0, objs.length - 1)];
+            list.push(choice(whole(`오일러 직선 관측자가 이제 예상해 봐요. 내심 I도 오일러 직선 위에 올 때가 있는지 살펴봐요. 아래는 ${obj}의 세 변의 길이 네 가지예요. ${CL[R(0, 2)]}`,
+              opts[0], `내심이 오일러 직선 위에 놓이는 것은 두 변의 길이가 같은 이등변삼각형일 때뿐이에요. ${opts[0]}${joText(opts[0], '은/는')} 이등변삼각형이라서 대칭축 위에 네 중심이 모두 놓여요. 더 해 볼 질문: 정삼각형이면 네 중심은 어떻게 놓일까요?`,
+              '네 보기를 하나씩 그려 본다면, 모양이 좌우로 접히는 삼각형은 어느 것일까요?'), opts));
+          }
+          return list; });
+        }        if(k === 2){
+          return from(pick, draw, '319/2', () => { const list = [], R = seeded(3192);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const O = [R(-5, 5), R(-5, 5)], G = [R(-5, 5), R(-5, 5)], H = [3 * G[0] - 2 * O[0], 3 * G[1] - 2 * O[1]], ax = R(0, 1);
+            if(O[0] === G[0] && O[1] === G[1]) continue;
+            const o = O[ax], g = G[ax], h = H[ax], name = ['x좌표', 'y좌표'][ax], other = ['y좌표', 'x좌표'][ax];
+            list.push(whole(`오일러 직선 관측자가 확인해요. 어떤 삼각형에서 외심 O${point(...O)}, 무게중심 G${point(...G)}예요. 수심 H의 ${name}는 얼마인가요?`,
+              h, `O, G, H는 한 직선 위에 있고 OG : GH = 1 : 2라서, H는 G에서 O가 G까지 온 길의 두 배만큼 더 가요. ${name}는 ${signed(g)} + 2 × (${signed(g)} − ${par(o)}) = ${signed(h)}${jo(h, '이에요/예요')}. 더 해 볼 질문: H의 ${other}도 같은 방법으로 구하면 얼마일까요?`,
+              'O, G, H를 한 직선 위에 그려 보면 O에서 G까지와 G에서 H까지의 길이는 서로 어떻게 보이나요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '319/3', () => { const list = [], R = seeded(3193);
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const o = R(-8, 8), h = R(-8, 8);
+            if(o === h || (2 * o + h) % 3 || Math.abs(h - o) < 6) continue;
+            const g = (2 * o + h) / 3;
+            list.push(line(whole(`오일러 직선 관측자가 규칙을 찾아봐요. 오일러 직선을 수직선으로 보면 외심 O는 ${signed(o)}, 수심 H는 ${signed(h)}에 있어요. 무게중심 G의 위치를 수직선에 찍으세요.`,
+              g, `G는 O에서 H까지 가는 길의 3분의 1 지점이라서 G = ${signed(o)} + (${signed(h)} − ${par(o)}) ÷ 3 = ${signed(g)}${jo(g, '이에요/예요')}. 더 해 볼 질문: O와 H의 자리를 서로 바꾸면 G는 어디에 놓일까요?`,
+              '수직선 위에 O와 H를 먼저 찍으면 G는 둘 사이 어디쯤에 놓일 것 같나요?'), -9, 9, 1));
+          }
+          return list; });
+        }
+        return from(pick, draw, '319/4', () => { const list = [];
+        for(const og of [0.5, 1, 1.5, 2, 2.5, 3, 0.4, 1.2, 0.8, 4, 5, 6]) for(const kk of [2, 3, 4, 5, 6]){
+          const dd = round(3 * og * (kk - 1), 3);
+          if(!clean(dd, 2)) continue;
+          list.push(auto(whole(`오일러 직선 관측자가 마지막으로 만약을 실험해요. 어떤 삼각형을 같은 모양으로 ${kk}배 크게 만들었더니 OH가 처음보다 ${num(dd)}만큼 늘었어요. 처음 삼각형의 OG는 얼마였나요?`,
+            og, `OH는 OG의 3배라서 처음 OH는 3 × OG이고 ${kk}배 키운 뒤에는 3 × OG × ${kk}${jo(kk, '이에요/예요')}. 늘어난 양은 3 × OG × (${kk} − 1) = ${num(dd)}${jo(dd, '이라서/라서')} OG = ${num(dd)} ÷ ${3 * (kk - 1)} = ${num(og)}${jo(og, '이에요/예요')}. 더 해 볼 질문: 같은 삼각형을 ${kk}배 대신 두 배로만 키웠다면 OH는 처음보다 얼마나 늘었을까요?`,
+            '처음 삼각형과 키운 삼각형의 OH를 각각 OG로 나타내면 두 값의 차는 어떻게 쓸 수 있을까요?')));
+        }
+        return list; });
+      }
+    }),
+    320: integerBoss({
+      name: '어느 길로 가도 곱이 같은 둥근 교차로', rounds: 5, sec: 270,
+      story: '원 밖의 한 점에서 길을 어느 방향으로 내든 두 거리의 곱은 얼마나 달라질까요? 교차로 설계사가 된 여러분이 그 값이 무엇으로 정해지는지, 점이 원 안으로 들어가면 어떻게 되는지 직접 확인해 보세요.',
+      card: '방멱 · 원 밖의 점 P에서 원을 자르는 직선(할선)이 원과 A, B에서 만나면 PA × PB는 직선의 방향과 상관없이 늘 같은 값이에요. 이 값이 점 P의 방멱이고, 중심까지의 거리 d와 반지름 r로 d<sup>2</sup> − r<sup>2</sup>이에요. P에서 원에 접선을 그어 접점이 T이면 PT<sup>2</sup>도 같은 값이라서 PT는 방멱의 제곱근이에요. 점이 원 위에 있으면 방멱은 0, 원 안에 있으면 방멱이 음수이고 P를 지나는 현이 P에서 나뉜 두 조각의 곱은 r<sup>2</sup> − d<sup>2</sup>이에요.',
+      note: '길이와 방멱은 숫자로 적고, 접선의 길이는 보기를 눌러 고르고, 세 점의 방멱은 큰 차례대로 눌러요.',
+      theme: { icon: '🛟', accent: '#FDBA74', tint: '#431407' },
+      make(k, pick, draw){
+        const factorPairs = N => range(1, Math.floor(Math.sqrt(N))).filter(a => N % a === 0 && a < N / a).map(a => [a, N / a]);
+        if(k === 0){
+          return from(pick, draw, '320/0', () => { const list = [];
+          for(const N of [12, 16, 18, 20, 24, 28, 30, 32, 36, 40, 42, 45, 48, 50, 54, 56, 60, 63, 64, 72, 80, 90, 96]){
+            const prs = factorPairs(N);
+            for(const [a, b] of prs) for(const [c, d] of prs){
+              if(a === c || b > 6 * a || d > 6 * c) continue;
+              list.push(whole(`교차로 설계사가 먼저 두 길을 견줘 봐요. 원 밖의 점 P에서 한 길이 원과 A, B에서 만나는데 PA = ${a}, PB = ${b}${jo(b, '이에요/예요')}. 다른 길이 원과 C, D에서 만나고 PC = ${c}일 때 PD는 얼마인가요?`,
+                d, `어느 길로 가도 거리의 곱이 같으니 PC × PD = ${a} × ${b} = ${N}${jo(N, '이에요/예요')}. 그래서 PD = ${N} ÷ ${c} = ${d}${jo(d, '이에요/예요')}. 더 해 볼 질문: P에서 접선을 그었다면 접선 길이의 제곱은 얼마일까요?`,
+                '두 길에서 거리의 곱 사이에는 어떤 관계가 있었나요?'));
+            }
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '320/1', () => { const list = [], R = seeded(3201);
+          const pairs = [[1, 4], [1, 9], [1, 16], [1, 25], [2, 8], [2, 18], [2, 32], [3, 12], [3, 27], [4, 9], [4, 16], [4, 25], [5, 20], [6, 24], [8, 18], [9, 16], [9, 25], [12, 27], [8, 32], [5, 45]];
+          for(const [m, n] of pairs) for(let rep = 0; rep < 6; rep++){
+            const pt = Math.sqrt(m * n), mean = (m + n) / 2, sum = m + n, prod = m * n;
+            const pool = [m, n, mean, sum, prod, pt - 1, pt + 1, pt / 2, 2 * pt, pt * 1.5, pt - 2, pt - 3, pt * 2 / 3, pt / 3, pt / 4, pt * 3 / 4, pt - 4, pt - 5].filter(x => x > 0 && clean(x, 1));
+            let chosen = null;
+            for(let tr = 0; tr < 40 && !chosen; tr++){
+              const pickd = rankPick(R, pt, pool, 3);
+              if(pickd && noArith([pt, ...pickd])) chosen = pickd.map(x => num(x));
+            }
+            if(!chosen) continue;
+            list.push(choice(whole(`교차로 설계사가 이제 예상해 봐요. 원 밖의 점 P에서 할선을 그었더니 PA = ${m}, PB = ${n}${jo(n, '이었어요/였어요')}. 같은 점 P에서 원에 접선을 그어 접점이 T일 때, PT의 길이를 고르세요.`.replace(`${n}${jo(n, '이었어요/였어요')}`, `${n}${jo(n, '이에요/예요')}`) + (rep % 3 === 1 ? ' 접선은 하나만 그려요.' : rep % 3 === 2 ? ' 길이의 단위는 생각하지 않아요.' : ''),
+              num(pt), `접선의 길이의 제곱도 같은 방멱이라서 PT<sup>2</sup> = ${m} × ${n} = ${prod}${jo(prod, '이에요/예요')}. 그래서 PT = ${num(pt)}${jo(pt, '이에요/예요')}. 더 해 볼 질문: PT가 PA와 PB의 평균(더해서 둘로 나눈 값)이 아니라 곱의 제곱근이 되는 까닭은 무엇일까요?`,
+              'PT는 PA보다 길까요, 짧을까요? PB보다는요? 먼저 어림해 볼 수 있나요?'), [num(pt), ...chosen]));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '320/2', () => { const list = [], T = [];
+          for(let z = 5; z <= 50; z++) for(let x = 3; x < z; x++){ const y = Math.sqrt(z * z - x * x); if(Number.isInteger(y) && y > 0 && x !== y) T.push([z, x, y]); }
+          const R = seeded(3202);
+          for(const [d, r, t] of T){
+            for(const ask of ['PT', 'r']){
+            if(ask === 'PT') list.push(whole(`교차로 설계사가 확인해요. 원의 중심 O에서 점 P까지의 거리가 ${d}, 원의 반지름이 ${r}${jo(r, '이에요/예요')}. 점 P에서 원에 그은 접선의 길이 PT는 얼마인가요?`,
+              t, `PT<sup>2</sup> = ${d}<sup>2</sup> − ${r}<sup>2</sup> = ${d * d} − ${r * r} = ${t * t}${jo(t * t, '이라서/라서')} PT = ${t}${jo(t, '이에요/예요')}. 더 해 볼 질문: 점 P를 어디로 옮기면 접선의 길이가 가장 짧아질까요?`,
+              '접선은 접점에서 반지름과 어떤 각을 이룰까요?'));
+            else list.push(whole(`교차로 설계사가 확인해요. 원의 중심 O에서 점 P까지의 거리가 ${d}, 점 P에서 원에 그은 접선의 길이 PT가 ${t}${jo(t, '이에요/예요')}. 원의 반지름은 얼마인가요?`,
+              r, `PT<sup>2</sup> = ${d}<sup>2</sup> − r<sup>2</sup>이라서 r<sup>2</sup> = ${d * d} − ${t * t} = ${r * r}${jo(r * r, '이고/고').replace(/고$/, '고')} 반지름은 ${r}${jo(r, '이에요/예요')}. 더 해 볼 질문: 반지름과 접선과 OP는 어떤 모양의 삼각형을 만들까요?`,
+              '접선과 반지름이 이루는 각을 쓰면 세 길이는 어떤 관계가 될까요?'));
+          }}
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '320/3', () => { const list = [], R = seeded(3203);
+          const pts = [];
+          for(let x = -6; x <= 6; x++) for(let y = -6; y <= 6; y++) pts.push([x, y]);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const r = R(3, 6), P = sample(pts, 3, R), ds = P.map(([x, y]) => x * x + y * y);
+            if(new Set(ds).size < 3 || P.some(([x, y]) => Math.max(Math.abs(x), Math.abs(y)) < 1)) continue;
+            const names = ['P', 'Q', 'R'], pw = ds.map(d => d - r * r);
+            if(Math.min(...pw.map(Math.abs)) === 0 && R(0, 3)) continue;
+            const ranked = rankBy(names, pw), ans = ranked.join(' → ');
+            list.push(order(whole(`교차로 설계사가 규칙을 찾아봐요. 중심이 원점이고 반지름이 ${r}인 원이 있어요. 세 점 P${point(...P[0])}, Q${point(...P[1])}, R${point(...P[2])}의 방멱이 큰 점부터 차례대로 누르세요.`,
+              ans, `방멱은 d<sup>2</sup> − ${r * r}이라서 P는 ${ds[0]} − ${r * r} = ${signed(pw[0])}, Q는 ${ds[1]} − ${r * r} = ${signed(pw[1])}, R은 ${ds[2]} − ${r * r} = ${signed(pw[2])}${jo(pw[2], '이에요/예요')}. 그래서 큰 차례는 ${ans}${joText(ans, '이에요/예요')}. 더 해 볼 질문: 방멱이 0인 점은 어디에 있을까요?`,
+              '방멱의 부호와 크기는 점이 중심에서 얼마나 떨어져 있는지에 따라 어떻게 달라질까요?'), ranked));
+          }
+          return list; });
+        }
+        return from(pick, draw, '320/4', () => { const list = [];
+        for(const r of [3, 4, 5, 6, 6.5, 7, 8, 2.5, 4.5]) for(const d of [0.5, 1, 1.5, 2, 2.5, 3, 4, 4.5, 5, 3.5]){
+          if(d >= r) continue;
+          const a = round(r * r - d * d, 3);
+          if(!clean(a, 2)) continue;
+          list.push(auto(whole(`교차로 설계사가 마지막으로 만약을 실험해요. 반지름이 ${num(r)}인 원 안에서 중심으로부터 ${num(d)} 떨어진 점 P를 지나는 현을 그어요. 만약 이 현이 P에서 두 조각으로 나뉜다면 두 조각의 길이의 곱은 얼마인가요?`,
+            a, `원 안의 점은 방멱이 음수이고, 두 조각의 곱은 그 부호를 바꾼 r<sup>2</sup> − d<sup>2</sup> = ${num(r)}<sup>2</sup> − ${num(d)}<sup>2</sup> = ${num(r * r)} − ${num(d * d)} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 점 P가 중심에 오면 두 조각의 길이는 각각 얼마일까요?`,
+            '점이 원 안으로 들어오면 방멱의 부호는 어떻게 바뀌었나요?')));
+        }
+        return list; });
+      }
+    }),
+    321: integerBoss({
+      name: '두 스프링클러의 점수가 같아지는 잔디밭', rounds: 5, sec: 270,
+      story: '나라면 두 스프링클러에 대한 방멱 점수가 똑같아지는 자리가 점 몇 개일 거라고 생각할까요? 스프링클러 배치 기사가 된 여러분이 그 점들이 어떤 모양을 이루는지, 두 원이 만나지 않아도 있는지 직접 찾아 보세요.',
+      card: '근축 · 점의 방멱은 중심까지 거리의 제곱에서 반지름의 제곱을 뺀 값이에요. 중심이 (a, 0)이고 반지름이 r인 원에 대한 점 (x, y)의 방멱은 (x − a)<sup>2</sup> + y<sup>2</sup> − r<sup>2</sup>이에요. 두 원에 대한 방멱이 같은 점들은 두 중심을 잇는 선에 수직인 한 직선을 이루고, 이 직선을 근축이라 해요. 두 원이 만나지 않아도 근축은 있어요. 다만 두 원의 중심이 같고 반지름이 다르면 방멱이 같은 점이 하나도 없고, 두 원이 완전히 같으면 평면 위 모든 점의 방멱이 같아요. 수직선 위의 두 중심 c₁, c₂와 반지름 r₁, r₂인 두 원의 근축은 x = (c₂<sup>2</sup> − c₁<sup>2</sup> + r₁<sup>2</sup> − r₂<sup>2</sup>) ÷ (2 × (c₂ − c₁))에서 만나요.',
+      note: '방멱 · 차 · 옮겨 간 거리는 숫자로 적고, 방멱이 같은 점들의 모양은 보기를 눌러 고르고, 근축이 수직선과 만나는 점은 수직선에 찍어요.',
+      theme: { icon: '🚰', accent: '#7DD3FC', tint: '#082F49' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '321/0', () => { const list = [], R = seeded(3210);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const a = R(-3, 3), r = R(1, 5), x = R(-5, 5), y = R(-4, 4);
+            const dd = (x - a) * (x - a) + y * y, ans = dd - r * r;
+            if(!ans) continue;
+            list.push(whole(`스프링클러 배치 기사가 먼저 점수(방멱)를 재 봐요. 스프링클러 한 대가 중심이 ${point(a, 0)}, 반지름이 ${r}인 원 모양으로 물을 뿌려요. 점 P${point(x, y)}에서 이 원의 방멱은 얼마인가요?`,
+              ans, `방멱은 중심까지 거리의 제곱에서 반지름의 제곱을 뺀 값이라서 (${signed(x)} − ${par(a)})<sup>2</sup> + ${par(y)}<sup>2</sup> − ${r}<sup>2</sup> = ${dd} − ${r * r} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: 방멱이 음수이면 점은 원의 어디에 있을까요?`,
+              '점의 좌표와 중심의 좌표를 보면 가로로 얼마, 세로로 얼마 떨어져 있나요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['한 직선', '하나도 없다', '평면 전체'];
+          const verdict = pick(verdicts), v = verdicts.indexOf(verdict);
+          return from(pick, draw, verdictKey('321/1', verdicts, verdict), () => { const list = [], R = seeded(3211 + v);
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const c1 = [R(-3, 3), R(-3, 3)], r1 = R(1, 5);
+            let c2, r2;
+            if(v === 0){ c2 = [R(-4, 4), R(-4, 4)]; r2 = R(1, 5); if(c1[0] === c2[0] && c1[1] === c2[1]) continue; }
+            else if(v === 1){ c2 = c1.slice(); r2 = R(1, 5); if(r2 === r1) continue; }
+            else { c2 = c1.slice(); r2 = r1; }
+            const tail = [`두 원이 서로 닿지 않아도 이 직선은 있을까요?`, `두 원의 반지름이 같아지면 어떻게 될까요?`, `한 원의 반지름만 조금 바꾸면 방멱이 같은 점은 어떻게 될까요?`][v];
+            const why = [`중심이 다르면 방멱이 같은 점들은 두 중심을 잇는 선에 수직인 한 직선을 이뤄요(두 원이 만나지 않아도 마찬가지예요).`,
+              `두 중심이 같고 반지름이 다르면 같은 점에서 (거리)² − ${r1 * r1}${jo(r1 * r1, '과/와')} (거리)² − ${r2 * r2}${jo(r2 * r2, '이/가')} 달라서 방멱이 같은 점이 하나도 없어요.`,
+              `두 원이 완전히 같으면 어느 점에서나 방멱이 같아서 평면 전체가 돼요.`][v];
+            const RS = ['두 중심이 달라서', '중심은 같고 반지름이 달라서', '중심도 반지름도 같아서'];
+            const dd = Math.hypot(c1[0] - c2[0], c1[1] - c2[1]), meet = (x, y) => Math.abs(r1 - r2) <= dd + 1e-9 && dd <= r1 + r2 + 1e-9, tang = () => dd > 0 && (Math.abs(Math.abs(r1 - r2) - dd) < 1e-9 || Math.abs(dd - r1 - r2) < 1e-9);
+            const M321 = [
+              [['두 원이 서로 만나서', meet], ['두 반지름이 서로 달라서', () => r1 !== r2], ['두 반지름이 같아서', () => r1 === r2]],
+              [['두 원이 서로 만나서', meet], ['두 원이 한 점에서 닿아서', tang], ['중심 사이의 거리가 두 반지름의 합보다 커서', () => dd > r1 + r2]],
+              [['두 원이 한 점에서 닿아서', tang], ['중심 사이의 거리가 두 반지름의 합보다 커서', () => dd > r1 + r2], ['두 원이 서로 겹치지 않아서', () => dd > r1 + r2 || dd < Math.abs(r1 - r2)]],
+            ];
+            const box = verdictBox(R, verdicts, v, RS, M321, []);
+            if(!box) continue;
+            const lab = () => box.ans, opts321 = box.opts;
+            list.push(choice(whole(`스프링클러 배치 기사가 이제 예상해 봐요. 한 원은 중심이 ${point(...c1)}, 반지름이 ${r1}이고 다른 원은 중심이 ${point(...c2)}, 반지름이 ${r2}${jo(r2, '이에요/예요')}. 두 원에 대한 방멱이 같은 점들을 모으면 어떻게 되고 왜 그런지 고르세요.`,
+              lab(v), `${why} 그래서 답은 «${lab(v)}»${joText(lab(v), '이에요/예요')}. 더 해 볼 질문: ${tail}`,
+              '두 원의 중심과 반지름을 견주면 어디가 같고 어디가 다른가요? 그러면 방멱의 차는 점의 위치에 따라 달라질까요?'), opts321));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '321/2', () => { const list = [], R = seeded(3212);
+          for(let t = 0; t < 4000 && list.length < 240; t++){
+            const h = R(1, 3), r1 = R(1, 5), r2 = R(1, 5), x = R(-4, 4), y = R(-4, 4);
+            if(r1 === r2) continue;
+            const p1 = (x + h) * (x + h) + y * y - r1 * r1, p2 = (x - h) * (x - h) + y * y - r2 * r2, ans = p1 - p2;
+            if(!ans) continue;
+            list.push(whole(`스프링클러 배치 기사가 확인해요. 스프링클러 두 대의 중심은 ${point(-h, 0)}과 ${point(h, 0)}이고 반지름은 각각 ${r1}${jo(r1, '과/와')} ${r2}${jo(r2, '이에요/예요')}. 점 P${point(x, y)}에서 왼쪽 원의 방멱에서 오른쪽 원의 방멱을 뺀 값은 얼마인가요?`,
+              ans, `왼쪽 원의 방멱은 (${signed(x)} + ${h})<sup>2</sup> + ${par(y)}<sup>2</sup> − ${r1}<sup>2</sup> = ${signed(p1)}, 오른쪽 원의 방멱은 (${signed(x)} − ${h})<sup>2</sup> + ${par(y)}<sup>2</sup> − ${r2}<sup>2</sup> = ${signed(p2)}${jo(p2, '이고/고').replace(/고$/, '고')} 차는 ${signed(p1)} − ${par(p2)} = ${signed(ans)}${jo(ans, '이에요/예요')}. 더 해 볼 질문: 점 P를 어디로 옮기면 이 차가 0이 될까요?`,
+              '두 원의 방멱을 따로 구하기 전에, 어느 쪽 값이 더 클 것 같나요? 왜 그런가요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '321/3', () => { const list = [], R = seeded(3213);
+          for(let t = 0; t < 8000 && list.length < 220; t++){
+            const c1 = R(-5, 3), c2 = R(c1 + 1, 6), r1 = R(1, 6), r2 = R(1, 6);
+            const nu = c2 * c2 - c1 * c1 + r1 * r1 - r2 * r2, de = 2 * (c2 - c1);
+            if(nu % de || Math.abs(nu / de) > 11) continue;
+            const x = nu / de;
+            list.push(line(whole(`스프링클러 배치 기사가 규칙을 찾아봐요. 수직선 위에 두 스프링클러의 중심이 ${signed(c1)}${jo(c1, '과/와')} ${signed(c2)}에 있고 반지름은 각각 ${r1}${jo(r1, '과/와')} ${r2}${jo(r2, '이에요/예요')}. 두 방멱이 같아지는 점(근축이 수직선과 만나는 점)을 수직선에 찍으세요.`,
+              x, `방멱이 같으려면 (x − ${par(c1)})<sup>2</sup> − ${r1}<sup>2</sup> = (x − ${par(c2)})<sup>2</sup> − ${r2}<sup>2</sup>이에요. 정리하면 x = (${c2 * c2} − ${c1 * c1} + ${r1 * r1} − ${r2 * r2}) ÷ ${de} = ${signed(x)}${jo(x, '이에요/예요')}. 더 해 볼 질문: 두 반지름이 같아지면 이 점은 두 중심의 어디에 놓일까요?`,
+              '수직선 위의 점 x에서 두 원의 방멱을 각각 x로 나타내면 무엇이 같아야 할까요?'), -14, 14, 1));
+          }
+          return list; });
+        }
+        return from(pick, draw, '321/4', () => { const list = [];
+        for(const d of [2, 4, 6, 8, 10]) for(let r1 = 2; r1 <= 12; r1++) for(let r3 = 1; r3 <= 12; r3++){
+          const a = round((r1 * r1 - r3 * r3) / (2 * d), 3), cl = d / 2;
+          if(r1 === r3 || !clean(a, 2) || Math.abs(a) > 12 || (r1 + r3 + d) % 3) continue;
+          list.push(auto(whole(`스프링클러 배치 기사가 마지막으로 만약을 실험해요. 수직선 위에서 왼쪽 스프링클러의 중심은 ${signed(-cl)}, 오른쪽 중심은 ${signed(cl)}에 있고 두 반지름은 모두 ${r1}${jo(r1, '이었어요/였어요')}. 그때 두 방멱이 같은 점은 한가운데인 0이에요. 만약 오른쪽 반지름만 ${r3}${jo(r3, '으로/로')} 바뀐다면, 두 방멱이 같은 점은 0에서 얼마나 옮겨 가나요? 오른쪽으로 가면 양수로 적어요.`,
+            a, `반지름이 같을 때는 두 방멱이 같은 점이 0이에요. 반지름이 ${r1}${jo(r1, '과/와')} ${r3}${jo(r3, '이면/면')} x = (${r1}<sup>2</sup> − ${r3}<sup>2</sup>) ÷ (2 × ${d}) = (${r1 * r1} − ${r3 * r3}) ÷ ${2 * d} = ${signed(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 오른쪽 반지름을 얼마로 바꾸면 이 점이 오른쪽 원의 중심 위에 올까요?`,
+            '두 반지름이 같을 때와 다를 때를 견주면, 오른쪽 원이 커졌을 때 두 방멱이 같은 점은 어느 쪽으로 밀릴까요? 왜 그럴까요?')));
+        }
+        return list; });
+      }    }),
+    322: integerBoss({
+      name: '안쪽과 바깥쪽이 뒤바뀌는 유리구슬 전시관', rounds: 5, sec: 270,
+      story: '나라면 구슬 가까이 있는 점이 구슬 멀리로 튀어 나간다고 믿을까요? 유리구슬 관찰자가 된 여러분이 구슬 단면 원에 대해 점을 «뒤집는» 반전을 해 보고, 곧은 길이 둥근 길로 바뀌는 것까지 직접 확인해 보세요.',
+      card: '반전 · 중심이 O이고 반지름이 r인 원이 있을 때, 점 P(O가 아닌 점)를 반직선 OP 위의 점 P′로 보내되 OP × OP′ = r<sup>2</sup>이 되게 하는 변환이에요. 원 안쪽의 점은 바깥쪽으로, 바깥쪽의 점은 안쪽으로 가고, 원 위의 점은 제자리에 있어요. 중심 O에서 c만큼 떨어진 직선은 반전하면 O를 지나는 원이 되고, 그 원의 지름은 r<sup>2</sup> ÷ c, 반지름은 r<sup>2</sup> ÷ (2 × c)예요. 직선이 O에 가까워질수록(c가 작아질수록) 반전한 원은 커져요.',
+      note: '길이는 숫자로 적고, 점이 가는 자리는 보기를 눌러 고르고, 원의 지름 끝은 수직선에 찍어요.',
+      theme: { icon: '🫧', accent: '#C4B5FD', tint: '#2E1065' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '322/0', () => { const list = [];
+          for(let r = 3; r <= 12; r++) for(let op = 1; op <= 36; op++){
+            const a = round(r * r / op, 2);
+            if(op === r || !clean(r * r / op, 2) || a > 60 || a < 0.5) continue;
+            list.push(auto(whole(`유리구슬 관찰자가 먼저 반전을 살펴봐요. 구슬 단면은 중심이 O이고 반지름이 ${r} cm인 원이에요. 점 P는 중심 O에서 ${op} cm 떨어져 있고, 점 P를 이 원에 대해 반전한 점 P′는 반직선 OP 위에 있어요. OP′는 몇 cm인가요?`,
+              a, `반전한 점은 OP × OP′ = ${r}<sup>2</sup>을 만족해요. 그래서 OP′ = ${r * r} ÷ ${op} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 점 P를 어디로 옮기면 P′가 중심에 가장 가까워질까요?`,
+              'P가 원 안쪽과 바깥쪽 가운데 어디에 있나요? P′는 중심에서 더 가까울지 더 멀지 먼저 어림해 보세요.')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['원의 안쪽', '원 위', '원의 바깥쪽'];
+          const verdict = pick(verdicts), v = verdicts.indexOf(verdict);
+          return from(pick, draw, verdictKey('322/1', verdicts, verdict), () => { const list = [], R = seeded(3221 + v);
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const r = R(3, 12), op = v === 1 ? r : v === 0 ? R(r + 1, r + 12) : R(1, r - 1);
+            if(v === 2 && r < 2) continue;
+            const tail = ['점 P가 원에 점점 가까워지면 P′는 어디로 갈까요?', '점 P가 원 위의 다른 자리로 옮겨 가면 P′는 어디에 있을까요?', '점 P가 중심에 가까워질수록 P′는 어떻게 될까요?'][v];
+            const why = [`OP가 ${r}보다 커서 OP′ = ${r * r} ÷ ${op}${jo(op, '은/는')} ${r}보다 작아져요.`, `OP = ${r}이면 OP′ = ${r * r} ÷ ${op} = ${r}${jo(r, '이라서/라서')} P와 P′가 같은 자리예요.`, `OP가 ${r}보다 작아서 OP′ = ${r * r} ÷ ${op}${jo(op, '은/는')} ${r}보다 커져요.`][v];
+            const RS2 = ['P가 원 밖에 있어서 P′는 반대로 안쪽', 'P가 원 위에 있어서 P′도 같은 자리인 원 위', 'P가 원 안에 있어서 P′는 반대로 바깥쪽'];
+            const M322 = [
+              [['P가 원 안에 있어서 P′도 같은 안쪽에 남아서', () => op < r], ['P가 원 위에 있어서 P′는 원 안쪽으로 들어와서', () => op === r]],
+              [['P가 원 안에 있어서 P′가 원 위로 올라와서', () => op < r], ['P가 원 밖에 있어서 P′는 원 위로 끌려와서', () => op > r]],
+              [['P가 원 밖에 있어서 P′도 같은 바깥쪽에 남아서', () => op > r], ['P가 원 위에 있어서 P′는 바깥쪽으로 밀려나서', () => op === r]],
+            ];
+            const box = verdictBox(R, verdicts, v, RS2, M322, []);
+            if(!box) continue;
+            const lab = () => box.ans, opts322 = box.opts;
+            list.push(choice(whole(`유리구슬 관찰자가 이제 예상해 봐요. 구슬 단면은 중심이 O이고 반지름이 ${r} cm인 원이고, 점 P는 중심에서 ${op} cm 떨어져 있어요. 점 P를 이 원에 대해 반전한 점 P′가 원의 어디에 있고 왜 그런지 고르세요.`,
+              lab(v), `${why} 그래서 알맞은 것은 «${lab(v)}»${joText(lab(v), '이에요/예요')}. 더 해 볼 질문: ${tail}`,
+              'P를 원 안, 원 위, 원 밖에 놓고 각각 P′가 중심에 가까워질지 멀어질지 먼저 어림해 볼 수 있나요?'), opts322));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '322/2', () => { const list = [];
+          for(let r = 3; r <= 12; r++) for(let c = 1; c <= 30; c++){
+            const a = round(r * r / (2 * c), 2);
+            if(!clean(r * r / (2 * c), 2) || a < 0.5 || a > 30 || c === r) continue;
+            list.push(auto(whole(`유리구슬 관찰자가 확인해요. 중심이 O이고 반지름이 ${r} cm인 원이 있어요. 중심 O에서 ${c} cm 떨어진 곧은 길(직선)을 이 원에 대해 반전하면 O를 지나는 원이 돼요. 이 원의 반지름은 몇 cm인가요?`,
+              a, `직선에서 가장 가까운 점이 O에서 ${c}만큼 떨어져 있어서 반전한 원의 지름은 ${r}<sup>2</sup> ÷ ${c} = ${num(round(r * r / c, 3))}${jo(round(r * r / c, 3), '이에요/예요')}. 반지름은 그 절반인 ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 직선이 중심에 훨씬 가까워지면 반전한 원은 얼마나 커질까요?`,
+              '직선이 중심에서 멀 때와 가까울 때 반전한 원의 크기는 각각 어떨 것 같나요? 간단한 그림으로 먼저 어림해 볼까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '322/3', () => { const list = [];
+          for(let r = 3; r <= 12; r++) for(let c = 1; c <= 30; c++){
+            if((r * r) % c || c === r) continue;
+            const a = r * r / c;
+            if(a > 28 || a < 4) continue;
+            for(const noun of [0, 1, 2, 3]) list.push(line(whole(`유리구슬 관찰자가 규칙을 찾아봐요. 중심 O에서 수직선을 따라 ${c} 떨어진 곳에 수직인 ${['곧은 길', '곧은 철길', '곧은 복도', '곧은 도랑'][noun]}이 있어요. 반지름이 ${r}인 원에 대해 반전하면 O를 지나는 원이 되는데, 이 원이 수직선과 만나는 O 아닌 점(지름의 끝)을 수직선에 찍으세요.`,
+              a, `길 위에서 O와 가장 가까운 점은 O에서 ${c}만큼 떨어져 있고, 반전하면 OP′ = ${r}<sup>2</sup> ÷ ${c} = ${a}만큼 떨어진 점이 돼요. 그 점이 지름의 끝이라서 답은 ${a}${jo(a, '이에요/예요')}. 더 해 볼 질문: 길이 O에서 두 배 멀어지면 이 점은 어디로 올까요?`,
+              '길 위에서 O와 가장 가까운 점이 반전하면 O에서 가까워질까요, 멀어질까요? 먼저 어림해 볼 수 있나요?'), 0, 30, 1));
+          }
+          return flat(list, x => x.a, 9, seeded(3229)); });
+        }
+        return from(pick, draw, '322/4', () => { const list = [];
+        for(const d0 of [2, 3, 4, 5, 6, 8, 10, 1.5, 2.5, 4.5, 7.5, 12]) for(const m of [2, 3, 4, 5]){
+          const a = round(d0 * m, 2);
+          list.push(auto(whole(`유리구슬 관찰자가 마지막으로 만약을 실험해요. 어떤 곧은 길을 반전했더니 지름이 ${num(d0)} cm인 원이 됐어요. 만약 길을 중심 O 쪽으로 옮겨 O와의 거리를 처음의 ${m}분의 1로 줄인다면, 새로 반전한 원의 지름은 몇 cm인가요?`,
+            a, `지름은 ${'r'}<sup>2</sup> ÷ (거리)라서 거리가 ${m}분의 1이 되면 지름은 ${m}배가 돼요. 그래서 ${num(d0)} × ${m} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 거리를 처음의 두 배로 늘리면 지름은 어떻게 될까요?`.replace('r<sup>2</sup>', '(반지름)<sup>2</sup>'),
+            '지름과 직선까지의 거리 사이에는 어떤 곱의 관계가 있었나요?')));
+        }
+        return list; });
+      }
+    }),
+    323: integerBoss({
+      name: '구불구불한 원이 곧은 길로 펴지는 배치 변환소', rounds: 5, sec: 270,
+      story: '나라면 서로 접하는 둥근 연못 두 개를 반전 하나로 어떻게 평행한 두 길로 바꿀까요? 배치 단순화 설계사가 된 여러분이 원점을 지나는 원이 직선으로 펴지는 모습을 보고, 복잡한 배치를 간단하게 바꿔 보세요.',
+      card: '반전의 쓸모 · 중심 O를 지나는 원은 반전하면 O를 지나지 않는 직선이 되고, 그 반대도 성립해요. 반지름이 r인 기준 원에 대해 O를 지나고 지름이 δ인 원은 O에서 r<sup>2</sup> ÷ δ만큼 떨어진 직선이 돼요. O에서 만나 같은 쪽으로 접하는 두 원은 서로 평행한 두 직선이 되고, 두 직선 사이의 간격은 r<sup>2</sup> × (1 ÷ δ₁ − 1 ÷ δ₂)예요. O에서 반대쪽으로 접하는 두 원은 평행한 두 직선이 O의 양쪽에 놓여 간격이 r<sup>2</sup> × (1 ÷ δ₁ + 1 ÷ δ₂)예요. 원이 O를 지나는지는 (중심의 x좌표)<sup>2</sup> + (중심의 y좌표)<sup>2</sup> = (반지름)<sup>2</sup>으로 알아봐요.',
+      note: '거리와 간격은 숫자로 적고, O를 지나는 원은 보기를 눌러 고르고, 원의 중심은 좌표평면에 찍어요.',
+      theme: { icon: '🧶', accent: '#F9A8D4', tint: '#500724' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '323/0', () => { const list = [];
+          for(let r = 3; r <= 12; r++) for(let dl = 1; dl <= 30; dl++){
+            const a = round(r * r / dl, 2);
+            if(!clean(r * r / dl, 2) || a < 0.5 || a > 40 || dl === r) continue;
+            list.push(auto(whole(`배치 단순화 설계사가 먼저 원을 직선으로 바꿔 봐요. 연못의 가장자리는 기준점 O를 지나고 지름이 ${dl}인 원이에요. 반지름이 ${r}인 기준 원에 대해 이 가장자리를 반전하면 곧은 길이 돼요. 이 길은 O에서 얼마나 떨어져 있나요?`,
+              a, `O를 지나는 원을 반전하면 직선이 되고, 그 직선까지의 거리는 ${r}<sup>2</sup> ÷ (지름) = ${r * r} ÷ ${dl} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 연못이 커지면 이 길은 O에 가까워질까요, 멀어질까요?`,
+              '지름과 직선까지의 거리 사이에는 어떤 곱의 관계가 있었나요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '323/1', () => { const list = [], R = seeded(3231);
+          const base = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 6, 10], [4, 3, 5], [12, 5, 13], [0, 5, 5], [5, 0, 5], [9, 12, 15], [8, 15, 17], [0, 10, 10], [7, 24, 25], [15, 20, 25], [20, 21, 29], [10, 24, 26], [24, 7, 25], [0, 13, 13], [13, 0, 13], [12, 16, 20], [9, 40, 41], [15, 8, 17], [21, 20, 29], [0, 6, 6], [8, 0, 8]];
+          const txt = ([x, y, p]) => `중심 ${point(x, y)}, 반지름 ${p}`;
+          const through = ([x, y, p]) => x * x + y * y === p * p;
+          for(let t = 0; t < 3000 && list.length < 200; t++){
+            const [bx, by, bp] = pickOf(R, base), sx = R(0, 1) ? 1 : -1, sy = R(0, 1) ? 1 : -1, good = [bx * sx, by * sy, bp];
+            const mut = (g, i) => { const c = g.slice(); c[i] += pickOf(R, [-2, -1, 1, 2]) ; return c; };
+            const wr = wrongsFrom(R, good, (g, i) => i < 2 ? (g[i] === 0 ? null : (() => { const c = g.slice(); c[i] += pickOf(R, [-3, -2, -1, 1, 2, 3]); return c; })()) : mut(g, i), c => c[2] >= 1 && !through(c));
+            if(!wr) continue;
+            const opts = [good, ...wr].map(txt);
+            if(new Set(opts).size < 4) continue;
+            list.push(choice(whole(`배치 단순화 설계사가 이제 예상해 봐요. 좌표평면에서 원점 O를 중심으로 반지름이 ${R(3, 40)}인 기준 원에 대해 반전을 해요. 아래 네 원 가운데 반전하면 곧은 길(직선)이 되는 것을 고르세요.`,
+              txt(good), `원이 O를 지나려면 (중심의 x좌표)<sup>2</sup> + (중심의 y좌표)<sup>2</sup> = (반지름)<sup>2</sup>이어야 해요. ${txt(good)}에서는 ${good[0] * good[0]} + ${good[1] * good[1]} = ${good[2] * good[2]}${jo(good[2] * good[2], '이라서/라서')} O를 지나요. 더 해 볼 질문: O를 지나지 않는 원은 반전하면 어떤 도형이 될까요?`,
+              '원이 원점을 지난다면 중심과 원점 사이의 거리는 무엇과 같아야 할까요?'), opts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '323/2', () => { const list = [];
+          for(let r = 3; r <= 12; r++) for(let d1 = 1; d1 <= 20; d1++) for(let d2 = d1 + 1; d2 <= 24; d2++){
+            const a = round(r * r * (1 / d1 - 1 / d2), 3);
+            if(!clean(r * r / d1, 2) || !clean(r * r / d2, 2) || !clean(r * r * (1 / d1 - 1 / d2), 2) || a < 0.5 || a > 40) continue;
+            list.push(auto(whole(`배치 단순화 설계사가 확인해요. 기준점 O에서 만나 같은 쪽으로 접하는 두 연못의 지름이 ${d1}${jo(d1, '과/와')} ${d2}${jo(d2, '이에요/예요')}. 반지름이 ${r}인 기준 원으로 반전하면 두 연못은 평행한 두 길이 되는데, 두 길 사이의 간격은 얼마인가요?`,
+              a, `두 길은 O에서 ${r}<sup>2</sup> ÷ ${d1} = ${num(round(r * r / d1, 3))}, ${r}<sup>2</sup> ÷ ${d2} = ${num(round(r * r / d2, 3))}만큼 떨어져 있어요. 같은 쪽이라서 간격은 둘의 차인 ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 두 연못의 크기가 같아지면 간격은 얼마가 될까요?`,
+              '연못이 반전하면 길이 된다고 했어요. 두 길의 위치를 각각 알면 간격은 어떻게 구할 수 있을까요?')));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '323/3', () => { const list = [], R = seeded(3233);
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const r = R(3, 12), a = R(1, 12) * (R(0, 1) ? 1 : -1), axis = R(0, 1);
+            if((r * r) % (2 * Math.abs(a))) continue;
+            const h = r * r / (2 * a);
+            if(Math.abs(h) > 8 || h === 0) continue;
+            const center = axis ? point(0, h) : point(h, 0), lineName = axis ? `y = ${signed(a)}` : `x = ${signed(a)}`;
+            list.push(plane(whole(`배치 단순화 설계사가 규칙을 찾아봐요. 좌표평면에서 곧은 길 ${lineName}을 반지름이 ${r}인 기준 원(중심은 원점 O)에 대해 반전하면 O를 지나는 원이 돼요. 이 원의 중심을 격자에 찍으세요.`.replace(`${lineName}을`, `${lineName}${joText(lineName, '을/를')}`),
+              center, `길 위에서 O와 가장 가까운 점은 O에서 ${Math.abs(a)}만큼 떨어져 있어서 반전하면 O에서 ${r}<sup>2</sup> ÷ ${Math.abs(a)} = ${num(Math.abs(2 * h))}만큼 떨어진 점이 돼요. 그 점이 지름의 끝이라서 중심은 그 절반인 ${center}${joText(center, '이에요/예요')}. 더 해 볼 질문: 길이 반대쪽(부호가 다른 쪽)으로 옮겨 가면 중심은 어디로 갈까요?`,
+              '원점에서 길까지 가장 짧게 이은 선을 그려 보세요. 그 선 위에서 반전한 점이 지름의 끝이라면 원의 중심은 어디쯤일까요?'), -8, 8));
+          }
+          return list; });
+        }
+        return from(pick, draw, '323/4', () => { const list = [];
+        for(let r = 3; r <= 12; r++) for(let d1 = 1; d1 <= 20; d1++) for(let d2 = d1 + 1; d2 <= 24; d2++){
+          const x = r * r / d1, y = r * r / d2, a = round(2 * y, 3);
+          if(!clean(x, 2) || !clean(y, 2) || !clean(2 * y, 2) || a < 1 || a > 50 || x - y < 0.5) continue;
+          list.push(auto(whole(`배치 단순화 설계사가 마지막으로 만약을 실험해요. 기준점 O에서 만나는 두 연못의 지름이 ${d1}${jo(d1, '과/와')} ${d2}${jo(d2, '이에요/예요')}. 반지름이 ${r}인 기준 원으로 반전해요. 두 연못이 O에서 같은 쪽으로 접할 때와 서로 반대쪽으로 접할 때, 반전한 두 길 사이의 간격은 반대쪽일 때가 같은 쪽일 때보다 얼마나 더 넓나요?`,
+            a, `두 길은 O에서 ${r}<sup>2</sup> ÷ ${d1} = ${num(x)}, ${r}<sup>2</sup> ÷ ${d2} = ${num(y)}만큼 떨어져 있어요. 같은 쪽이면 간격이 ${num(x)} − ${num(y)} = ${num(round(x - y, 3))}${jo(round(x - y, 3), '이고/고').replace(/고$/, '고')} 반대쪽이면 ${num(x)} + ${num(y)} = ${num(round(x + y, 3))}${jo(round(x + y, 3), '이라서/라서')} 차는 ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 이 차가 늘 큰 연못의 길까지 거리의 두 배가 되는 까닭은 무엇일까요?`,
+            '두 경우에 간격을 각각 어떻게 구하나요? 두 길 가운데 한 길의 위치는 두 경우에 같을까요, 다를까요?')));
+        }
+        return list; });
+      }    }),
+    324: integerBoss({
+      name: '사진을 옮겨 찍어도 안 변하는 네 점의 비 연구소', rounds: 5, sec: 270,
+      story: '사진을 늘리고 옮겨 찍어도 변하지 않는 숫자가 있다면 그것은 무엇일까요? 사진 측량 연구원이 된 여러분이 한 줄 위의 네 점으로 «복비»를 만들어 보고, 사진이 바뀌어도 그대로인 값을 찾아 보세요.',
+      card: '복비 · 한 직선 위의 네 점 A, B, C, D가 이 순서로 있을 때 복비는 (AC × BD) ÷ (BC × AD)예요. 사진을 키우거나 옮기거나 다른 각도에서 다시 찍어도(사영) 복비의 값은 변하지 않아요. 그래서 세 점의 위치와 복비를 알면 나머지 한 점의 자리를 정할 수 있어요. 점의 이름을 바꾸면 복비가 달라져요. C와 D를 서로 바꾸거나 A와 B를 서로 바꾸면 복비는 처음의 역수(1 ÷ 복비)가 되고, 두 쌍을 모두 바꾸면 그대로예요.',
+      note: '복비와 길이는 숫자로 적고, 처음과 같은 복비는 보기를 눌러 고르고, 점의 자리는 수직선에 찍어요.',
+      theme: { icon: '🏮', accent: '#FCD34D', tint: '#451A03' },
+      make(k, pick, draw){
+        const cr = (a, b, c, d) => Math.abs(c - a) * Math.abs(d - b) / (Math.abs(c - b) * Math.abs(d - a));
+        if(k === 0){
+          return from(pick, draw, '324/0', () => { const list = [], R = seeded(3240);
+          for(let t = 0; t < 20000 && list.length < 240; t++){
+            const pts = [R(0, 20), R(0, 20), R(0, 20), R(0, 20)].sort((p, q) => p - q);
+            if(new Set(pts).size < 4) continue;
+            const [a, b, c, d] = pts, kk = cr(a, b, c, d);
+            if(!clean(kk, 2) || Math.abs(kk - 1) < 0.05) continue;
+            list.push(auto(whole(`사진 측량 연구원이 먼저 복비를 구해 봐요. 사진 속 길에 세운 표지판 A, B, C, D가 이 순서로 놓여 있고 수직선 위의 위치는 A가 ${a}, B가 ${b}, C가 ${c}, D가 ${d}${jo(d, '이에요/예요')}. 복비 (AC × BD) ÷ (BC × AD)는 얼마인가요?`,
+              round(kk, 2), `AC = ${c - a}, BD = ${d - b}, BC = ${c - b}, AD = ${d - a}${jo(d - a, '이라서/라서')} 복비는 (${c - a} × ${d - b}) ÷ (${c - b} × ${d - a}) = ${num(round(kk, 2))}${jo(kk, '이에요/예요')}. 더 해 볼 질문: 사진을 두 배로 키우면 이 값은 어떻게 될까요?`,
+              '네 길이 AC, BD, BC, AD를 먼저 구해 보면 어떤 값이 될까요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '324/1', () => { const list = [], R = seeded(3241);
+          const txt = p => `A ${signed(p[0])}, B ${signed(p[1])}, C ${signed(p[2])}, D ${signed(p[3])}`;
+          for(let t = 0; t < 8000 && list.length < 200; t++){
+            const p = [R(0, 14), R(0, 14), R(0, 14), R(0, 14)].sort((x, y) => x - y);
+            if(new Set(p).size < 4) continue;
+            const s = R(2, 4), sh = R(-8, 8), good = p.map(x => s * x + sh), base = cr(...p);
+            const wr = wrongsFrom(R, good, (g, i) => { const q = g.slice(); q[i] += pickOf(R, [-4, -3, -2, -1, 1, 2, 3, 4]); return q; },
+              q => q.every((x, j) => !j || x > q[j - 1]) && !same(cr(...q), base));
+            if(!wr) continue;
+            const opts = [good, ...wr].map(txt);
+            if(new Set(opts).size < 4) continue;
+            list.push(choice(whole(`사진 측량 연구원이 이제 예상해 봐요. 처음 사진에서 표지판 A, B, C, D의 수직선 위치는 ${p.map(signed).join(', ')}${'이에요'}. 사진을 키우고 옆으로 밀어서 다시 읽은 위치가 아래와 같을 때, 복비가 처음 사진과 같은 것을 고르세요.`.replace('이에요', jo(p[3], '이에요/예요')),
+              txt(good), `사진을 ${s}배로 키우고 ${signed(sh)}만큼 밀어도 복비는 변하지 않아요. ${txt(good)}에서 길이는 모두 ${s}배가 되어 곱셈과 나눗셈에서 ${s}${jo(s, '이/가')} 약분되므로 복비가 그대로예요. 더 해 볼 질문: 사진을 어떤 방식으로 바꾸면 복비가 달라질까요?`,
+              '사진을 키우거나 옮기면 네 길이 AC, BD, BC, AD는 각각 어떻게 달라질까요?'), opts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '324/2', () => { const list = [], R = seeded(3242);
+          for(let t = 0; t < 30000 && list.length < 240; t++){
+            const p = R(1, 24), q = R(1, 24), r = R(1, 24);
+            const kk = (p + q) * (q + r) / (q * (p + q + r));
+            if(q === p || q === r || String(num(round(kk, 2))).split('.').some(s => Number(s) === q) || !clean(kk, 2) || Math.abs(kk - 1) < 0.05) continue;
+            list.push(whole(`사진 측량 연구원이 확인해요. 한 줄 위의 네 점 A, B, C, D가 이 순서로 놓여 있고 복비 (AC × BD) ÷ (BC × AD)는 ${num(round(kk, 2))}${jo(kk, '이에요/예요')}. 사진에서 AB = ${p}, CD = ${r}${jo(r, '이라면/라면')} BC의 길이는 얼마인가요?`,
+              q, `BC를 x라 하면 AC = ${p} + x, BD = x + ${r}, AD = ${p} + x + ${r}이라서 복비 식은 ((${p} + x) × (x + ${r})) ÷ (x × (${p + r} + x)) = ${num(round(kk, 2))}${jo(kk, '이에요/예요')}. x = ${q}${jo(q, '을/를')} 넣으면 (${p + q} × ${q + r}) ÷ (${q} × ${p + q + r}) = ${num(round(kk, 2))}${jo(kk, '이라서/라서')} BC = ${q}${jo(q, '이에요/예요')}. 더 해 볼 질문: 복비가 1에 아주 가까워지면 BC는 어떻게 될까요?`,
+              '네 점의 간격 AB, BC, CD 가운데 모르는 것은 어느 것인가요? 그 길이를 x로 두면 AC, BD, AD는 각각 어떻게 쓸 수 있을까요?'));
+          }
+          return flat(list, x => x.a, 25, seeded(3249)); });
+        }        if(k === 3){
+          return from(pick, draw, '324/3', () => { const list = [], R = seeded(3243);
+          for(let t = 0; t < 30000 && list.length < 240; t++){
+            const b = R(1, 8), c = R(b + 1, 14), d = R(c + 1, 24);
+            const kk = c * (d - b) / ((c - b) * d);
+            if(!clean(kk, 2) || Math.abs(kk - 1) < 0.05) continue;
+            list.push(line(whole(`사진 측량 연구원이 규칙을 찾아봐요. 수직선 위에 표지판 A, B, C, D가 이 순서로 놓여 있어요. A는 0, B는 ${b}, C는 ${c}에 있고 복비 (AC × BD) ÷ (BC × AD)는 ${num(round(kk, 2))}${jo(kk, '이에요/예요')}. 표지판 D의 위치를 수직선에 찍으세요.`,
+              d, `D의 위치를 d라 하면 (${c} × (d − ${b})) ÷ ((${c} − ${b}) × d) = ${num(round(kk, 2))}${jo(round(kk, 2), '이에요/예요')}. 이 식을 풀면 d = ${d}${jo(d, '이에요/예요')}. 더 해 볼 질문: 복비가 더 커지면 D는 C에서 가까워질까요, 멀어질까요?`,
+              'D가 C에서 아주 멀리 있다면 복비는 어떤 값에 가까워질까요? 그 값과 지금 복비를 견주면 D는 어느 쪽에 있을까요?'), 0, 30, 1));
+          }
+          return flat(list, x => x.a, 8, seeded(3248)); });
+        }
+        return from(pick, draw, '324/4', () => { const list = [];
+        const ks = [2, 4, 5, 8, 10, 1.25, 2.5, 1.6, 0.5, 0.8, 0.25, 0.4, 6.25, 12.5, 20, 0.2, 0.125];
+        const kinds = [['C와 D를 서로 바꾸면', false], ['A와 B를 서로 바꾸면', false], ['A와 B를 바꾸고 동시에 C와 D도 바꾸면', true]];
+        for(const kk of ks) for(const [txt, keep] of kinds){
+          const a = keep ? kk : round(1 / kk, 3);
+          if(!keep && !clean(1 / kk, 3)) continue;
+          list.push(auto(whole(`사진 측량 연구원이 마지막으로 만약을 실험해요. 네 점 A, B, C, D의 복비는 ${num(kk)}${jo(kk, '이에요/예요')}. 만약 이름표를 바꿔서 ${txt} 새 복비는 얼마가 되나요?`,
+            a, keep ? `두 쌍을 모두 바꾸면 분자와 분모가 각각 두 번씩 바뀌어서 복비는 그대로 ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 한 쌍만 바꾸면 값은 어떻게 달라질까요?`
+              : `한 쌍만 바꾸면 분자와 분모가 서로 자리를 바꿔서 복비는 처음의 역수인 1 ÷ ${num(kk)} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 두 쌍을 모두 바꾸면 복비는 어떻게 될까요?`,
+            '복비 식에서 이름표를 바꾸면 어느 길이가 어느 자리로 옮겨 갈까요? 값은 커질까요, 작아질까요?')));
+        }
+        return list; });
+      }
+    }),
+    325: integerBoss({
+      name: '기울어진 판이 어디를 지나는지 맞히는 판 설치 현장', rounds: 5, sec: 270,
+      story: '기울어진 판이 어느 방향으로 얼마나 비스듬한지 숫자 몇 개만으로 어떻게 알 수 있을까요? 공간 판 설치 기사가 된 여러분이 식 하나로 판의 절편 · 평행 · 원점과의 거리를 직접 확인해 보세요.',
+      card: '공간의 평면 · 식 ax + by + cz = d의 (a, b, c)는 판에 수직인 방향(법선)이에요. z축과 만나는 점은 x = y = 0을 넣어 z = d ÷ c로 구해요(x절편 d ÷ a, y절편 d ÷ b도 같은 방법). 법선의 비가 같으면 두 판은 평행하거나 같은 판이에요(오른쪽 수 d까지 같은 비이면 같은 판, 아니면 평행한 다른 판). 원점에서 판까지의 거리는 |d| ÷ √(a<sup>2</sup> + b<sup>2</sup> + c<sup>2</sup>)예요(예: 법선 (1, 2, 2)의 길이는 3). 판을 z축 방향으로 t만큼 옮기면 d가 c × t만큼 달라지고, x 방향이면 a × t, y 방향이면 b × t만큼 달라져요.',
+      note: '절편과 거리는 숫자로 적고, 평행한 판은 보기를 눌러 고르고, 식의 숫자는 수직선에 찍어요.',
+      theme: { icon: '🪵', accent: '#BEF264', tint: '#1A2E05' },
+      make(k, pick, draw){
+        const E = (cs, d) => `${lin(cs, ['x', 'y', 'z'])} = ${signed(d)}`;
+        const cross0 = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]].every(x => x === 0);
+        const NORM2 = [[[0, 3, 4], 5], [[3, 0, 4], 5], [[3, 4, 0], 5], [[4, 0, 3], 5], [[2, 3, 6], 7], [[2, 6, 3], 7], [[6, 2, 3], 7], [[1, 4, 8], 9], [[4, 4, 7], 9], [[8, 1, 4], 9], [[3, 4, 12], 13], [[5, 0, 12], 13], [[0, 5, 12], 13], [[12, 3, 4], 13]];
+        const NORM = [[[1, 2, 2], 3], [[2, 3, 6], 7], [[2, 6, 9], 11], [[4, 4, 7], 9], [[1, 4, 8], 9], [[2, 1, 2], 3], [[3, 4, 12], 13], [[2, 10, 11], 15], [[6, 6, 7], 11], [[2, 2, 1], 3]];
+        if(k === 0){
+          return from(pick, draw, '325/0', () => { const list = [], R = seeded(3250);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const cs = [R(-4, 4), R(-4, 4), pickOf(R, [-5, -4, -3, -2, 2, 3, 4, 5])], d = R(-24, 24);
+            if(!cs[0] || !cs[1] || !d || !clean(d / cs[2], 2)) continue;
+            const a = round(d / cs[2], 2);
+            list.push(auto(whole(`공간 판 설치 기사가 먼저 절편을 구해 봐요. 판이 식 ${E(cs, d)}${joText(E(cs, d), '으로/로')} 놓여 있어요. 이 판이 z축과 만나는 점의 z좌표는 얼마인가요?`,
+              a, `z축 위의 점은 x = 0, y = 0이라서 식에 넣으면 ${par(cs[2])}z = ${signed(d)}${jo(d, '이에요/예요')}. 그래서 z = ${signed(d)} ÷ ${par(cs[2])} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 같은 방법으로 x절편은 얼마일까요?`,
+              'z축 위의 점은 x와 y가 각각 얼마일까요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '325/1', () => { const list = [], R = seeded(3251);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const cs = [R(-3, 3), R(-3, 3), R(1, 3)], d = R(-9, 9), m = pickOf(R, [2, 3, -1, -2]);
+            if(!cs[0] || !cs[1] || !d) continue;
+            const good = [...cs.map(x => m * x), m * d + pickOf(R, [-5, -3, 3, 5, 7])];
+            const mutate = (g, i) => { const b = g.slice(); b[i] += pickOf(R, i < 3 ? [-2, -1, 1, 2] : [-9, -6, -4, 4, 6, 9]); return b; };
+            const parallel = w => cross0(w.slice(0, 3), cs) && w.slice(0, 3).some(Boolean);
+            const samePlane = w => parallel(w) && (() => { const i = cs.findIndex(Boolean), lam = w[i] / cs[i]; return w[3] === lam * d; })();
+            const okW = w => w.slice(0, 3).some(Boolean) && (!parallel(w) || samePlane(w)) && w[3] !== 0;
+            const wr = wrongsFrom(R, good, mutate, okW);
+            if(!wr) continue;
+            if(R(0, 1)){ const trap = [...cs.map(x => m * x), m * d], at = R(0, 2); if(okW(trap) && !wr.some(w => JSON.stringify(w) === JSON.stringify(trap))) wr[at] = trap; }
+            const opts = [good, ...wr].map(w => E(w.slice(0, 3), w[3]));
+            if(new Set(opts).size < 4) continue;
+            const gd = good[3];
+            list.push(choice(whole(`공간 판 설치 기사가 이제 예상해 봐요. 기준 판은 식 ${E(cs, d)}${joText(E(cs, d), '이에요/예요')}. 아래 네 식 가운데 기준 판과 평행하면서 같은 판은 아닌 것을 고르세요.`,
+              opts[0], `평행하려면 (x, y, z) 앞의 수 (${cs.map(signed).join(', ')})와 비가 같아야 해요. ${opts[0]}에서는 앞의 수가 (${good.slice(0, 3).map(signed).join(', ')})로 ${signed(m)}배이고 오른쪽 수는 ${signed(m)} × ${par(d)} = ${signed(m * d)}${jo(m * d, '이/가')} 아니라서 같은 판도 아니에요. 더 해 볼 질문: 오른쪽 수까지 ${signed(m)}배이면 어떤 판이 될까요?`,
+              '앞의 세 수가 기준 판과 같은 비로 늘어나거나 줄어든 식은 어느 것일까요? 그런 식이 둘 이상이면 오른쪽 수로 어떻게 가려낼 수 있을까요?'), opts));
+          }
+          return list; });
+        }        if(k === 2){
+          return from(pick, draw, '325/2', () => { const list = [], R = seeded(3252);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const [n, len] = pickOf(R, NORM2), m = 1, tt = R(1, 14);
+            const cs = n.map(x => m * x * (R(0, 1) ? 1 : -1)), L = m * len, d = tt * L * (R(0, 1) ? 1 : -1);
+            if(Math.abs(d) > 200) continue;
+            list.push(whole(`공간 판 설치 기사가 확인해요. 판이 식 ${E(cs, d)}${joText(E(cs, d), '으로/로')} 놓여 있어요. 원점 O에서 이 판까지의 가장 짧은 거리는 얼마인가요?`,
+              tt, `법선 (${cs.map(signed).join(', ')})의 길이는 √(${cs.map(x => x * x).join(' + ')}) = √${cs.reduce((s, x) => s + x * x, 0)} = ${L}${jo(L, '이에요/예요')}. 그래서 거리는 |${signed(d)}| ÷ ${L} = ${tt}${jo(tt, '이에요/예요')}. 더 해 볼 질문: 우변이 두 배가 되면 거리는 어떻게 될까요?`,
+              '판의 식에서 알 수 있는 것은 무엇이고, 거리를 구하려면 어떤 값이 더 필요할까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '325/3', () => { const list = [], R = seeded(3253);
+          for(let t = 0; t < 8000 && list.length < 220; t++){
+            const [n, len] = pickOf(R, NORM), tt = R(1, 9), d = tt * len;
+            if(d > 30) continue;
+            const cs = n.map(x => x * (R(0, 1) ? 1 : -1));
+            list.push(line(whole(`공간 판 설치 기사가 규칙을 찾아봐요. 판의 식은 ${lin(cs, ['x', 'y', 'z'])} = d${'예요'}(d는 양수). 원점 O에서 판까지의 거리가 ${tt}일 때 d를 수직선에 찍으세요.`.replace('예요', ' 꼴이에요').replace('= d 꼴이에요', '= d 꼴이에요'),
+              d, `법선 (${cs.map(signed).join(', ')})의 길이는 ${len}${jo(len, '이고/고')} 거리 = |d| ÷ ${len}${jo(len, '이라서/라서')} d = ${tt} × ${len} = ${d}${jo(d, '이에요/예요')}. 더 해 볼 질문: d가 음수라면 판은 원점의 어느 쪽에 있을까요?`,
+              '거리와 d 사이에는 법선의 길이를 포함한 어떤 관계가 있었나요?'), 0, 36, 1));
+          }
+          return list; });
+        }
+        return from(pick, draw, '325/4', () => { const list = [], R = seeded(3254);
+        for(let t = 0; t < 8000 && list.length < 240; t++){
+          const cs = [R(-4, 4), R(-4, 4), R(-4, 4)], d = R(-15, 15), ax = R(0, 2), tt = R(1, 6) * (R(0, 3) ? 1 : -1);
+          if(!cs[ax] || cs.filter(Boolean).length < 2) continue;
+          const nd = d + cs[ax] * tt, axName = ['x', 'y', 'z'][ax];
+          if(!nd) continue;
+          list.push(whole(`공간 판 설치 기사가 마지막으로 만약을 실험해요. 판의 식은 ${E(cs, d)}${joText(E(cs, d), '이에요/예요')}. 만약 이 판 전체를 ${axName}축 방향으로 ${signed(tt)}만큼 옮긴다면 새 판의 식 ${lin(cs, ['x', 'y', 'z'])} = □에서 □에 들어갈 수는 얼마인가요?`,
+            nd, `판 위의 점을 ${axName} 방향으로 ${signed(tt)}만큼 옮기면 ${par(cs[ax])}${axName}가 ${par(cs[ax])} × ${par(tt)} = ${signed(cs[ax] * tt)}만큼 달라져요. 그래서 새 우변은 ${signed(d)} + ${par(cs[ax] * tt)} = ${signed(nd)}${jo(nd, '이에요/예요')}. 더 해 볼 질문: ${axName}축에 수직인 방향이 아니라면 같은 값만큼 옮겨도 우변이 달라질까요?`,
+            '판 위의 점이 옮겨지면 왼쪽 식의 값은 얼마나 달라질까요?'));
+        }
+        return list; });
+      }
+    }),
+    326: integerBoss({
+      name: '두 지붕면이 이루는 각을 법선으로 재는 각도 검사소', rounds: 5, sec: 270,
+      story: '나라면 두 지붕면이 만나는 각을, 면에 수직으로 세운 막대 두 개만으로 잴 수 있다고 믿을까요? 지붕 각도 검사관이 된 여러분이 법선의 각과 면의 각이 어떻게 이어지는지 직접 확인해 보세요.',
+      card: '두 평면이 이루는 각 · 평면에 수직인 방향(법선) 두 개가 이루는 각이 θ이면, 두 평면이 이루는 예각(90° 이하)은 θ가 90° 이하일 때 θ, 90°보다 크면 180° − θ예요. 법선이 (a, b, c)와 (p, q, s)일 때 cos θ = |a×p + b×q + c×s| ÷ (두 법선의 길이의 곱)이고, 이 값으로 예각을 구해요. 박공지붕에서 두 면이 수평면과 이루는 각이 α와 β이면 두 법선 사이의 각은 α + β예요. 법선의 방향을 뒤집으면 법선 사이의 각은 180° − θ가 되지만 두 평면이 이루는 예각은 변하지 않아요.',
+      note: '각도는 숫자(도)로 적고, 예각은 보기를 눌러 고르고, 면이 이루는 각은 수직선에 찍어요.',
+      theme: { icon: '🪃', accent: '#FDA4AF', tint: '#4C0519' },
+      make(k, pick, draw){
+        const cosFull = { 30: '√3 ÷ 2', 45: '√2 ÷ 2', 60: '1 ÷ 2', 120: '−1 ÷ 2', 135: '−√2 ÷ 2', 150: '−√3 ÷ 2' };
+        if(k === 0){
+          return from(pick, draw, '326/0', () => { const list = [];
+          for(let al = 10; al <= 45; al += 5) for(let be = 10; be <= 45; be += 5){
+            const a = al + be;
+            list.push(whole(`지붕 각도 검사관이 먼저 법선을 살펴봐요. 박공지붕의 한쪽 면은 수평면과 ${al}°, 다른 쪽 면은 수평면과 ${be}°${jd('를/를')} 이루며 지붕마루에서 만나요. 두 면에 각각 수직으로 세운 막대(법선) 사이의 각은 몇 도인가요?`.replace('를/를', '를'),
+              a, `두 면이 양쪽으로 기울어서 두 법선도 수직 방향에서 양쪽으로 ${al}°와 ${be}°씩 기울어요. 그래서 법선 사이의 각은 ${al} + ${be} = ${a}°${jd('이에요/예요')}. 더 해 볼 질문: 두 면의 기울기가 모두 0°이면 두 법선은 어떻게 놓일까요?`,
+              '두 법선은 수직 방향에서 각각 어느 쪽으로 얼마나 기울어 있을까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '326/1', () => { const list = [], R = seeded(3261);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const th = R(2, 17) * 10, OB = ['두 판', '두 지붕면', '두 유리판', '두 벽면', '두 철판'][R(0, 4)];
+            if(th === 90) continue;
+            const ans = Math.min(th, 180 - th);
+            const pool = [180 - ans, 90 - ans, ans + 20, ans - 20, 2 * ans, 90 + ans, ans + 10, ans - 10, ans + 30, ans - 30, th, 180 - th, ans / 2].filter(x => x > 0 && x <= 180 && x !== ans && Number.isInteger(x));
+            const wr = rankPick(R, ans, pool, 3);
+            if(!wr) continue;
+            const opts = [ans, ...wr].map(x => `${x}°`);
+            list.push(choice(whole(`지붕 각도 검사관이 이제 예상해 봐요. ${OB}의 법선이 서로 ${th}°${jd('를/를')} 이룬다고 해요. ${OB}이 이루는 예각(90° 이하)은 얼마인지 고르세요.`.replace('를/를', '를'),
+              `${ans}°`, th > 90 ? `법선 사이의 각 ${th}°는 90°보다 커서 두 판이 이루는 예각은 180° − ${th}° = ${ans}°${jd('이에요/예요')}. 더 해 볼 질문: 법선 하나를 뒤집으면 법선 사이의 각은 얼마가 될까요?`
+                : `법선 사이의 각 ${th}°는 90° 이하라서 두 판이 이루는 예각도 그대로 ${ans}°${jd('이에요/예요')}. 더 해 볼 질문: 법선 하나를 뒤집으면 법선 사이의 각은 얼마가 될까요?`,
+              '법선 사이의 각이 90°보다 작을 때와 클 때, 두 판이 이루는 예각은 각각 어떻게 될 것 같나요?'), opts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '326/2', () => { const list = [];
+          for(let al = 10; al <= 40; al += 5) for(let be = 10; be <= 40; be += 5) for(const opp of [true, false]){
+            if(!opp && al === be) continue;
+            const a = opp ? al + be : Math.abs(al - be);
+            if(a < 10) continue;
+            list.push(line(whole(`지붕 각도 검사관이 규칙을 찾아봐요. 두 면이 수평면과 각각 ${al}°${jd('과/와')}${' '}${be}°${jd('를/를')} 이뤄요. 두 면은 ${opp ? '지붕마루를 사이에 두고 서로 반대쪽으로' : '한쪽 비탈에서 서로 같은 쪽으로'} 기울어 있어요. 두 면이 서로 이루는 각 가운데 예각(90° 이하)의 크기를 수직선에 찍으세요.`.replace('와/과', '와').replace('를/를', '를'),
+              a, opp ? `반대쪽으로 기울면 두 법선 사이의 각은 ${al} + ${be} = ${al + be}°이고 90° 이하라서 예각도 ${a}°${jd('이에요/예요')}. 더 해 볼 질문: 같은 쪽으로 기울어 있다면 두 면이 이루는 각은 얼마가 될까요?`
+                : `같은 쪽으로 기울면 두 법선 사이의 각은 두 기울기의 차 ${Math.max(al, be)} − ${Math.min(al, be)} = ${a}°${jd('이에요/예요')}. 90° 이하라서 예각도 ${a}°${jd('이에요/예요')}. 더 해 볼 질문: 두 기울기가 같아지면 두 면은 어떻게 놓일까요?`,
+              '두 면이 서로 반대쪽으로 기울 때와 같은 쪽으로 기울 때, 두 법선 사이의 각은 각각 어떻게 달라질 것 같나요?'), 0, 90, 5));
+          }
+          return flat(list, x => x.a, 3, seeded(3269)); });
+        }
+        if(k === 3){
+          return from(pick, draw, '326/3', () => { const list = [], R = seeded(3263), vs = [], cands = [];
+          for(let x = -2; x <= 2; x++) for(let y = -2; y <= 2; y++) for(let z = -2; z <= 2; z++) if(x || y || z) vs.push([x, y, z]);
+          for(const u of vs) for(const v of vs){
+            const dp = dot(u, v), lu = dot(u, u), lv = dot(v, v), deg = Math.acos(Math.max(-1, Math.min(1, dp / Math.sqrt(lu * lv)))) * 180 / Math.PI;
+            if(Math.abs(deg - Math.round(deg)) < 1e-7 && cosFull[Math.round(deg)]) cands.push([u, v, dp, lu, lv, Math.round(deg)]);
+          }
+          for(const [u, v, dp, lu, lv, deg] of sample(cands, 300, R)){
+            const acute = deg <= 90, ask = R(0, 1) === 0;
+            const shown = ask ? Math.min(deg, 180 - deg) : deg;
+            list.push(whole(`지붕 각도 검사관이 확인해요. 두 지붕판에 수직인 방향(법선)이 각각 ${point(...u)}${jo(u[2], '과/와')} ${point(...v)}${'예요'}. ${ask ? '두 판이 이루는 예각은 몇 도인가요?' : '0°보다 크고 180°보다 작은 두 법선 사이의 각은 몇 도인가요?'}`.replace('예요', '이에요'),
+              shown, `두 법선의 곱의 합은 ${signed(dp)}${jo(dp, '이고/고')} 길이는 √${lu}${jo(lu, '과/와')} √${lv}${jo(lv, '이에요/예요')}. 그래서 cos θ = ${signed(dp)} ÷ (√${lu} × √${lv}) = ${cosFull[deg]}이라서 법선 사이의 각은 ${deg}°${ask ? (acute ? `이고 예각도 ${shown}°${jd('이에요/예요')}` : `이고 예각은 180° − ${deg}° = ${shown}°${jd('이에요/예요')}`) : jd('이에요/예요')}. 더 해 볼 질문: 법선 하나의 방향을 거꾸로 뒤집으면 법선 사이의 각은 얼마가 될까요?`,
+              '두 법선을 화살표로 그려 보면 서로 얼마쯤 벌어져 보이나요? 뾰족하게 벌어질까요, 넓게 벌어질까요?'));
+          }
+          return list; });
+        }
+        return from(pick, draw, '326/4', () => { const list = [];
+        for(let al = 30; al <= 60; al += 5) for(let be = 30; be <= 60; be += 5) for(let dl = 10; dl <= 80; dl += 5){
+          const th = al + be + dl, a = 180 - th;
+          if(al + be >= 90 || al + dl > 90 || th <= 90 || th >= 170) continue;
+          list.push(whole(`지붕 각도 검사관이 마지막으로 만약을 실험해요. 박공지붕의 두 면이 수평면과 ${al}°${jd('과/와')}${' '}${be}°${jd('를/를')} 이루며 서로 반대쪽으로 기울어 있어요. 만약 첫째 면의 기울기만 ${dl}°${jd('만큼/만큼')} 더 가파르게 올린다면 두 면이 이루는 예각은 몇 도가 되나요?`.replace('와/과', '와').replace('를/를', '를').replace('만큼/만큼', '만큼'),
+            a, `바뀐 뒤 두 법선 사이의 각은 ${al} + ${dl} + ${be} = ${th}°${jd('이고/고')} 90°보다 커서 예각은 180° − ${th}° = ${a}°${jd('이에요/예요')}. 더 해 볼 질문: 기울기를 ${dl}°보다 조금만 덜 올렸다면 예각은 어떻게 달라질까요?`,
+            '올리기 전 두 법선 사이의 각은 얼마였고, 올린 뒤에는 어떻게 달라졌나요?'));
+        }
+        return list; });
+      }
+    }),
+    327: integerBoss({
+      name: '곡면을 자르면 모양이 바뀌는 CT 판독실', rounds: 5, sec: 270,
+      story: '같은 입체를 어느 방향으로 자르느냐에 따라 단면은 어떻게 달라질까요? CT 판독사가 된 여러분이 단면의 모양과 크기를 식으로 판독해 보세요.',
+      card: '곡면의 단면 · 곡면의 식에 평면의 식을 넣으면 단면의 식이 나와요. 꼭짓점이 원점인 회전포물면 z = c(x² + y²)을 높이 z = h로 자르면 x² + y² = h ÷ c라서 반지름이 √(h ÷ c)인 원이에요. 쌍곡면 x² + y² − z² = N(N > 0)을 높이 z = h로 자르면 반지름이 √(N + h²)인 원이에요. 같은 곡면을 x = h로 자르면 y² − z² = N − h²이 되어 N이 h²과 다르면 쌍곡선, 같으면 한 쌍의 직선(y = z 또는 y = −z)이에요. 원뿔면 x² + y² = z²을 z = 0으로 자르면 점 하나가 남아요. 축 이름이 바뀌어도(예: y² + z² − x² = N을 x = h로 자르면 y² + z² = N + h²) 같은 방법이고, 제곱 앞에 계수가 붙어도(예: x² + y² − 4z² = N을 z = h로 자르면 x² + y² = N + 4h²) 평면의 식을 곡면에 넣어 정리하면 돼요.',
+      note: '반지름은 숫자로 적고, 단면의 모양은 보기를 눌러 고르고, 반지름이 큰 높이부터 차례대로 눌러요.',
+      theme: { icon: '🧪', accent: '#5EEAD4', tint: '#042F2E' },
+      make(k, pick, draw){
+        const coef = m => m === 1 ? '' : String(m);
+        if(k === 0){
+          return from(pick, draw, '327/0', () => { const list = [];
+          for(const c of [0.25, 0.5, 1, 2, 4, 0.2, 5]) for(let r = 1; r <= 12; r++){
+            const h = round(c * r * r, 3);
+            if(!clean(h, 2) || h > 60) continue;
+            list.push(whole(`CT 판독사가 먼저 단면을 읽어 봐요. 그릇 모양의 곡면 z = ${num(c)}(x² + y²)을 높이 z = ${num(h)}에서 수평으로 자르면 원이 나타나요. 이 원의 반지름은 얼마인가요?`,
+              r, `곡면의 식에 z = ${num(h)}${jo(h, '을/를')} 넣으면 x² + y² = ${num(h)} ÷ ${num(c)} = ${r * r}${jo(r * r, '이에요/예요')}. 그래서 반지름은 √${r * r} = ${r}${jo(r, '이에요/예요')}. 더 해 볼 질문: 더 높은 곳에서 자르면 원은 어떻게 변할까요?`,
+              '곡면의 식에 높이를 넣으면 x와 y 사이에는 어떤 식이 남을까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['원', '쌍곡선', '점', '한 쌍의 직선'];
+          const verdict = pick(verdicts), v = verdicts.indexOf(verdict);
+          return from(pick, draw, verdictKey('327/1', verdicts, verdict), () => { const list = [], R = seeded(3271 + v);
+          const axes = [['x', 'y', 'z'], ['y', 'z', 'x'], ['z', 'x', 'y']];
+          for(let t = 0; t < 4000 && list.length < 200; t++){
+            const [u, vv, w] = pickOf(R, axes), m = R(1, 4);
+            let N, h, cut;
+            if(v === 0){ N = R(0, 8); h = R(0, 4); if(N === 0 && h === 0) continue; cut = w; }
+            else if(v === 2){ N = 0; h = 0; cut = w; }
+            else if(v === 1){ h = R(1, 4); N = R(0, 12); if(N === h * h) continue; cut = u; }
+            else { h = R(1, 3); N = h * h; cut = u; }
+            const surface = `${u}² + ${vv}² − ${coef(m * m)}${w}² = ${N}`;
+            const kind = ['단면은 원이에요', '단면은 쌍곡선이에요', '단면은 점 하나예요', '단면은 한 쌍의 직선이에요'];
+            const reduced = v === 0 ? `${u}² + ${vv}² = ${N + m * m * h * h}` : v === 2 ? `${u}² + ${vv}² = 0` : `${vv}² − ${coef(m * m)}${w}² = ${signed(N - h * h)}`;
+            const tail = ['자르는 평면을 더 멀리 옮겨 자르면 원은 어떻게 변할까요?', `자르는 평면 ${cut} = ${h}${jo(h, '을/를')} ${cut} = 0 쪽으로 가까이 옮기면 곡선은 어떻게 달라질까요?`, '원뿔면을 0이 아닌 높이에서 자르면 어떤 모양이 될까요?', '자르는 평면이 조금만 움직이면 직선은 어떤 모양으로 바뀔까요?'][v];
+            list.push(choice(whole(`CT 판독사가 이제 예상해 봐요. 곡면 ${surface}${jo(N, '을/를')} 평면 ${cut} = ${h}${jo(h, '으로/로')} 자르면 단면이 어떤 모양인지 고르세요.`.replace(`평면 ${cut} = ${h}로`, `평면 ${cut} = ${h}${jo(h, '으로/로')}`),
+              verdict, `평면의 식을 곡면에 넣으면 ${reduced}${jo(v === 0 ? N + m * m * h * h : v === 2 ? 0 : N - h * h, '이므로/므로').replace(/^므로$/, '이므로')} ${kind[v]}. 그래서 답은 «${verdict}»${joText(verdict, '이에요/예요')}. 더 해 볼 질문: ${tail}`,
+              '평면의 식을 곡면의 식에 넣으면 어떤 식이 남을까요?'), verdicts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '327/2', () => { const list = [];
+          for(let N = 1; N <= 40; N++) for(let h = 1; h <= 12; h++){
+            const s = N + h * h, r = Math.sqrt(s);
+            if(!Number.isInteger(r)) continue;
+            list.push(whole(`CT 판독사가 확인해요. 쌍곡면 x² + y² − z² = ${N}${jo(N, '을/를')} 높이 z = ${h}에서 수평으로 자르면 원이 나타나요. 이 원의 반지름은 얼마인가요?`,
+              r, `z = ${h}${jo(h, '을/를')} 넣으면 x² + y² = ${N} + ${h * h} = ${s}${jo(s, '이에요/예요')}. 그래서 반지름은 √${s} = ${r}${jo(r, '이에요/예요')}. 더 해 볼 질문: z의 어떤 값에서 잘라야 같은 반지름이 나올까요?`.replace(`z = ${-h}`, `z = ${signed(-h)}`),
+              '높이를 넣으면 x² + y²는 어떤 값이 될까요?'));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '327/3', () => { const list = [], R = seeded(3273);
+          for(let t = 0; t < 4000 && list.length < 220; t++){
+            const N = R(1, 12), n = R(3, 4), hs = sample([-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6], n, R);
+            if(new Set(hs.map(Math.abs)).size < n) continue;
+            const names = hs.map(h => `z = ${signed(h)}`), ranked = rankBy(names, hs.map(h => Math.abs(h)));
+            list.push(order(whole(`CT 판독사가 규칙을 찾아봐요. 쌍곡면 x² + y² − z² = ${N}${jo(N, '을/를')} ${names.join(', ')}에서 각각 수평으로 자르면 모두 원이 나타나요. 반지름이 큰 것부터 차례대로 누르세요.`.replace(`${names.join(', ')}에서`, `${names.join(', ')}${joText(names[names.length - 1], '에서/에서')}`),
+              ranked.join(' → '), `반지름의 제곱은 ${N} + z²이라서 z의 크기(절댓값)가 클수록 원이 커요. ${hs.map(h => `|${signed(h)}|`).join(', ')}를 견주면 큰 차례는 ${ranked.join(' → ')}${joText(ranked[ranked.length - 1], '이에요/예요')}. 더 해 볼 질문: z가 0일 때 원의 반지름은 얼마일까요?`,
+              '반지름의 제곱은 높이의 절댓값과 어떤 관계가 있을까요?'), ranked));
+          }
+          return list; });
+        }
+        return from(pick, draw, '327/4', () => { const list = [];
+        for(const r of [1, 2, 3, 4, 1.5, 2.5, 0.5, 5, 6]) for(const m of [4, 9, 16, 25]){
+          const a = round(r * Math.sqrt(m), 3);
+          list.push(auto(whole(`CT 판독사가 마지막으로 만약을 실험해요. 그릇 모양의 곡면 z = c(x² + y²)에서 높이 z = ${num(round(r * r * 2, 2))}에 생기는 단면 원의 반지름이 ${num(r)}${jo(r, '이에요/예요')}. 만약 높이를 처음의 ${m}배로 올려 자른다면 단면 원의 반지름은 얼마인가요?`,
+            a, `반지름의 제곱은 높이에 비례해서 높이가 ${m}배가 되면 반지름은 √${m} = ${Math.sqrt(m)}배가 돼요. 그래서 ${num(r)} × ${Math.sqrt(m)} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 높이를 ${m}분의 1로 줄이면 반지름은 어떻게 될까요?`,
+            '높이가 달라지면 반지름의 제곱은 어떻게 변할까요?')));
+        }
+        return list; });
+      }
+    }),
+    328: integerBoss({
+      name: '곡선을 돌려 그릇을 빚는 물레 공방', rounds: 5, sec: 270,
+      story: '곧은 선 하나를 돌려서 어떤 모양의 그릇들을 빚을 수 있을까요? 물레 도예가가 된 여러분이 곡선을 한 바퀴 돌려 만든 그릇의 반지름을 직접 구해 보세요.',
+      card: '회전체 · 평면 위의 곡선(y ≥ 0)을 x축 둘레로 한 바퀴 돌리면 입체가 만들어지고, x = t에서 자른 단면은 반지름이 곡선의 높이 y인 원이에요. 수평선 y = c는 원기둥, 원점을 지나는 직선 y = m x는 원뿔, 반원 x² + y² = R²(y ≥ 0)는 구, 포물선 y² = c x는 회전포물면이 돼요. x = t에서의 반지름은 원기둥이 c, 원뿔이 m × t, 구가 √(R² − t²), 회전포물면이 √(c × t)예요. 같은 직선을 y축 둘레로 돌리면 y = t에서의 반지름이 t ÷ m이에요.',
+      note: '반지름은 숫자로 적고, 만들어지는 입체는 보기를 눌러 고르고, 반지름이 큰 곡선부터 차례대로 눌러요.',
+      theme: { icon: '🪔', accent: '#F0ABFC', tint: '#4A044E' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '328/0', () => { const list = [];
+          for(const m of [0.5, 1.5, 2, 2.5, 3, 4, 0.75, 1.2]) for(let t = 2; t <= 12; t++){
+            const a = round(m * t, 3);
+            if(!clean(a, 2) || a < 1) continue;
+            list.push(auto(whole(`물레 도예가가 먼저 원뿔을 빚어 봐요. 곡선 y = ${num(m)}x(0 ≤ x ≤ 12)${'를'} x축 둘레로 한 바퀴 돌리면 원뿔 모양 그릇이 돼요. x = ${t}${jo(t, '에서/에서')} 수평으로 자른 단면 원의 반지름은 얼마인가요?`,
+              a, `단면 원의 반지름은 그 자리에서 곡선의 높이 y예요. x = ${t}${jo(t, '을/를')} 넣으면 y = ${num(m)} × ${t} = ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: x = 0에서는 반지름이 얼마일까요?`,
+              '단면 원의 반지름은 곡선의 어느 값과 같을까요?')));
+          }
+          return list; });
+        }
+        if(k === 1){
+          const verdicts = ['원기둥', '원뿔', '구', '회전포물면'];
+          const verdict = pick(verdicts), v = verdicts.indexOf(verdict);
+          return from(pick, draw, verdictKey('328/1', verdicts, verdict), () => { const list = [], R = seeded(3281 + v);
+          for(let t = 0; t < 3000 && list.length < 200; t++){
+            const c = R(1, 9), m = R(1, 6), Rr = R(2, 10), L = R(4, 12);
+            const eq = [`y = ${c}(0 ≤ x ≤ ${L})`, `y = ${m === 1 ? '' : m}x(0 ≤ x ≤ ${L})`, `x² + y² = ${Rr * Rr}(y ≥ 0)`, `y² = ${c}x(x ≥ 0)`][v];
+            const why = [`높이가 늘 ${c}${jo(c, '으로/로')} 일정해서 돌리면 반지름이 ${c}${jo(c, '으로/로')} 같은 원기둥이에요.`, `높이가 x에 비례해서 점점 커지므로 한 점에서 퍼지는 원뿔이에요.`,
+              `식 x² + y² = ${Rr * Rr}${jo(Rr * Rr, '은/는')} 반지름이 ${Rr}인 원이고 y ≥ 0인 반원을 돌리면 구예요.`, `x가 커질수록 y = √(${c}x)가 천천히 커지는 포물선이고 돌리면 회전포물면이에요.`][v];
+            const tail = ['높이 c를 두 배로 하면 어떤 입체가 될까요?', '기울기 m이 더 커지면 원뿔은 어떻게 변할까요?', '반원 대신 반원의 일부만 돌리면 입체는 어떻게 될까요?', 'c가 더 커지면 그릇의 입구는 어떻게 달라질까요?'][v];
+            list.push(choice(whole(`물레 도예가가 이제 예상해 봐요. 곡선 ${eq}${'를'} x축 둘레로 한 바퀴 돌리면 어떤 입체가 되는지 고르세요.`,
+              verdict, `${why} 그래서 답은 «${verdict}»${joText(verdict, '이에요/예요')}. 더 해 볼 질문: ${tail}`,
+              'x가 커질 때 곡선의 높이는 어떻게 변하나요? 그 높이로 만든 단면 원들을 쌓으면 어떤 모양이 될 것 같나요?'), verdicts));
+          }
+          return list; });
+        }
+        if(k === 2){
+          return from(pick, draw, '328/2', () => { const list = [];
+          for(let cc = 1; cc <= 24; cc++) for(let h1 = 1; h1 <= 36; h1++) for(let h2 = 1; h2 <= 36; h2++){
+            const s1 = cc * h1, s2 = cc * h2, r1 = Math.sqrt(s1), r2 = Math.sqrt(s2);
+            if(!Number.isInteger(r1) || !Number.isInteger(r2) || h1 === h2 || r1 === r2) continue;
+            list.push(whole(`물레 도예가가 확인해요. 곡선 y² = c x(x ≥ 0, c는 아직 몰라요)${'를'} x축 둘레로 돌려 오목한 그릇을 빚었더니 x = ${h1}${jo(h1, '에서/에서')} 수평으로 자른 단면 원의 반지름이 ${r1}${jo(r1, '이에요/예요')}. 같은 그릇을 x = ${h2}${jo(h2, '에서/에서')} 자르면 단면 원의 반지름은 얼마인가요?`,
+              r2, `단면 원의 반지름은 곡선의 높이 y라서 x = ${h1}, y = ${r1}${jo(r1, '을/를')} 넣으면 ${r1 * r1} = c × ${h1}${jo(h1, '이라서/라서')} c = ${cc}${jo(cc, '이에요/예요')}. 그래서 x = ${h2}${jo(h2, '에서/에서')} y² = ${cc} × ${h2} = ${s2}${jo(s2, '이라서/라서')} 반지름은 ${r2}${jo(r2, '이에요/예요')}. 더 해 볼 질문: 두 단면의 반지름의 비는 x의 비와 어떤 관계일까요?`,
+              '곡선의 식에는 아직 모르는 수가 하나 있어요. 처음 자른 자리의 값으로 그 수를 먼저 알아낼 수 있을까요?'));
+          }
+          return list; });
+        }        if(k === 3){
+          return from(pick, draw, '328/3', () => { const list = [], R = seeded(3283);
+          const T = [[3, 4, 5], [4, 3, 5], [6, 8, 10], [8, 6, 10], [5, 12, 13], [12, 5, 13], [8, 15, 17], [15, 8, 17]];
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const [tt, r3, Rr] = pickOf(R, T), r1 = R(1, 18), r2 = R(1, 18);
+            if(new Set([r1, r2, r3]).size < 3 || tt < 3) continue;
+            const m = r1 / tt, c = r2 * r2 / tt;
+            if(!clean(m, 2) || !clean(c, 2) || m > 6 || c > 40 || m === 1) continue;
+            const names = [`y = ${num(m)}x`, `y² = ${num(c)}x`, `x² + y² = ${Rr * Rr}`], rs = [r1, r2, r3];
+            const ranked = rankBy(names, rs);
+            list.push(order(whole(`물레 도예가가 규칙을 찾아봐요. 세 곡선 ${names.join(', ')}(모두 y ≥ 0)${'를'} 각각 x축 둘레로 돌려 그릇 세 개를 빚어요. x = ${tt}${jo(tt, '에서/에서')} 수평으로 자른 단면 원의 반지름이 큰 곡선부터 차례대로 누르세요.`,
+              ranked.join(' → '), `x = ${tt}에서 반지름은 ${names[0]}에서 ${r1}, ${names[1]}에서 √(${num(c)} × ${tt}) = ${r2}, ${names[2]}에서 √(${Rr * Rr} − ${tt * tt}) = ${r3}${jo(r3, '이에요/예요')}. 그래서 큰 차례는 ${ranked.join(' → ')}${joText(ranked[ranked.length - 1], '이에요/예요')}. 더 해 볼 질문: x를 어디로 옮기면 세 곡선의 순서가 바뀔까요?`,
+              '세 곡선에서 x = 같은 값을 넣으면 각각 y가 얼마가 될까요?'), ranked));
+          }
+          return list; });
+        }
+        return from(pick, draw, '328/4', () => { const list = [];
+        for(const m of [2, 3, 4, 0.5, 1.5, 2.5, 5]) for(let t = 2; t <= 12; t++){
+          const a = round(Math.abs(m * t - t / m), 3);
+          if(!clean(a, 2) || a < 1 || !clean(t / m, 2)) continue;
+          list.push(auto(whole(`물레 도예가가 마지막으로 만약을 실험해요. 직선 y = ${num(m)}x(x ≥ 0)${'를'} x축 둘레로 돌린 원뿔에서 x = ${t}${jo(t, '의/의')} 단면 반지름과, 같은 직선을 y축 둘레로 돌린 원뿔에서 y = ${t}${jo(t, '의/의')} 단면 반지름의 차는 얼마인가요?`,
+            a, `x축 둘레로 돌리면 반지름은 ${num(m)} × ${t} = ${num(round(m * t, 3))}${jo(round(m * t, 3), '이고/고')}, y축 둘레로 돌리면 y = ${t}일 때 x = ${t} ÷ ${num(m)} = ${num(round(t / m, 3))}${jo(round(t / m, 3), '이에요/예요')}. 두 반지름의 차는 ${num(a)}${jo(a, '이에요/예요')}. 더 해 볼 질문: 기울기 m이 1이면 두 반지름은 어떻게 될까요?`,
+            'x축 둘레로 돌릴 때와 y축 둘레로 돌릴 때, 단면 원의 반지름이 되는 값은 각각 무엇인가요?')));
+        }
+        return list; });
+      }
+    }),
+    329: integerBoss({
+      name: '삼각형 내각의 합이 180°를 넘는 지구본 항해실', rounds: 5, sec: 270,
+      story: '나라면 지구본 위에 큰 삼각형을 그렸을 때 세 각의 합이 180°보다 클 수 있다고 믿을까요? 지구본 항해사가 된 여러분이 구면 위 삼각형의 내각의 합과 넓이의 관계를 직접 확인해 보세요.',
+      card: '구면삼각형 · 구 위에 그린 삼각형(세 변이 구의 큰 원 위의 호)의 세 내각의 합은 180°보다 크고 540°보다 작아요. 합에서 180°를 뺀 값을 구면 초과(E)라 해요. 구면 초과는 삼각형의 넓이에 정비례하고, 구 전체의 겉넓이를 차지하는 비율에 720°를 곱한 값이에요. 예를 들어 구 전체의 8분의 1인 삼각형(세 각이 모두 90°)은 초과가 90°예요. 북극과 적도 위 두 점을 이은 삼각형에서 적도의 두 각은 90°씩이고, 북극의 각은 두 점의 경도 차와 같아요.',
+      note: '각도는 숫자(도)로 적고, 내각의 합이 될 수 있는 값은 보기를 눌러 고르고, 구면 초과는 수직선에 찍어요.',
+      theme: { icon: '🪂', accent: '#A5B4FC', tint: '#1E1B4B' },
+      make(k, pick, draw){
+        if(k === 0){
+          return from(pick, draw, '329/0', () => { const list = [];
+          for(let d = 10; d <= 150; d += 5){
+            const a = 180 + d;
+            list.push(whole(`지구본 항해사가 먼저 지구본에 삼각형을 그려 봐요. 북극 N과 적도 위의 두 점 A, B를 큰 원의 호로 이은 삼각형 NAB가 있어요. 두 점의 경도 차는 ${d}°${jd('이에요/예요')}. 적도에서 호가 만나는 각은 둘 다 90°일 때, 삼각형 NAB의 세 내각의 합은 몇 도인가요?`,
+              a, `북극의 각은 경도 차와 같은 ${d}°이고 적도의 두 각은 90°씩이에요. 그래서 합은 ${d} + 90 + 90 = ${a}°${jd('이에요/예요')}. 더 해 볼 질문: 평평한 종이 위의 삼각형이라면 내각의 합은 몇 도일까요?`,
+              '북극의 각은 두 점의 경도 차와 어떤 관계일까요?'));
+          }
+          return list; });
+        }
+        if(k === 1){
+          return from(pick, draw, '329/1', () => { const list = [], R = seeded(3291);
+          const OBJ = ['지구본', '농구공', '둥근 풍선', '유리 구슬', '천체 모형', '둥근 어항', '공 모양 조각', '둥근 돔'];
+          const ASK = ['이 삼각형의 세 내각의 합이 될 수 있는 값을 고르세요.', '세 내각의 합으로 가능한 값을 고르세요.', '이 삼각형의 세 각을 더한 값으로 알맞은 것을 고르세요.'];
+          const LOW = [60, 90, 120, 150, 170, 180], HIGH = [540, 560, 580, 600, 630, 660, 720];
+          for(let t = 0; t < 6000 && list.length < 260; t++){
+            const obj = OBJ[R(0, 7)], good = R(19, 53) * 10 - R(0, 1) * 5, s = R(0, 3);
+            if(good <= 190 || good >= 530) continue;
+            const wr = [...sample(LOW, s, R), ...sample(HIGH, 3 - s, R)];
+            const opts = [good, ...wr].map(x => `${x}°`);
+            list.push(choice(whole(`지구본 항해사가 이제 예상해 봐요. ${obj}의 겉면에 큰 삼각형을 그려요(세 변은 구의 큰 원 위의 호예요). ${ASK[R(0, 2)]}`,
+              `${good}°`, `구 위의 삼각형은 내각의 합이 180°보다 크고 540°보다 작아요. ${good}°${jd('는/는').replace('는/는', '는')} 그 사이에 있어서 가능하고, 나머지 보기는 180° 이하이거나 540° 이상이라서 불가능해요. 더 해 볼 질문: 아주 작은 삼각형이라면 내각의 합은 어떤 값에 가까워질까요?`,
+              '구 위의 삼각형에서 내각의 합이 가질 수 있는 범위는 어디서 어디까지일까요? 보기 중 그 범위 밖에 있는 것은 어느 것일까요?'), opts));
+          }
+          return list; });
+        }
+        if(k === 3){
+          return from(pick, draw, '329/2', () => { const list = [], R = seeded(3292);
+          for(let t = 0; t < 8000 && list.length < 240; t++){
+            const n = pickOf(R, [8, 9, 10, 12, 15, 16, 18, 20, 24, 30, 36, 40, 45, 48]), E = 720 / n, A = R(8, 24) * 5, B = R(8, 24) * 5, C = 180 + E - A - B;
+            if(C < 20 || C > 170 || A + B - C >= 180 || B + C - A >= 180 || A + C - B >= 180) continue;
+            list.push(whole(`지구본 항해사가 확인해요. 지구본 위의 삼각형이 구 전체 겉넓이의 ${n}분의 1을 차지하고, 두 내각은 ${A}°${jd('과/와')}${' '}${B}°${jd('예요/예요').replace('예요/예요', '예요')}. 나머지 한 내각은 몇 도인가요?`.replace('와/과', '와'),
+              C, `구면 초과는 720° ÷ ${n} = ${E}°${jd('이라서/라서')} 세 내각의 합은 180 + ${E} = ${180 + E}°${jd('이에요/예요')}. 그래서 나머지 한 각은 ${180 + E} − ${A} − ${B} = ${C}°${jd('이에요/예요')}. 더 해 볼 질문: 삼각형이 더 커지면 세 내각의 합은 어떻게 달라질까요?`,
+              '삼각형이 구 전체의 몇 분의 몇인지로 세 각의 합이 180°보다 얼마나 클지 어림해 볼 수 있나요?'));
+          }
+          return list; });
+        }        if(k === 2){
+          return from(pick, draw, '329/3', () => { const list = [];
+          for(const n of [6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 30, 36, 40, 48]){
+            const E = 720 / n;
+            if(!Number.isInteger(E) || E > 120) continue;
+            for(const note of ['지구본', '큰 공 모양 풍선', '지구 표면']){
+              list.push(line(whole(`지구본 항해사가 규칙을 찾아봐요. ${note} 위에 그린 삼각형의 넓이가 구 전체 겉넓이의 ${n}분의 1이에요. 이 삼각형의 구면 초과는 몇 도인지 수직선에 찍으세요.`,
+                E, `구면 초과는 넓이의 비율에 720°를 곱한 값이라서 720° ÷ ${n} = ${E}°${jd('이에요/예요')}. 더 해 볼 질문: 구면 초과가 ${E}°${jd('인/인')} 삼각형 두 개를 붙이면 초과는 얼마가 될까요?`.replace('인/인', '인'),
+                '삼각형이 구 전체의 몇 분의 몇인지 알면, 구면 초과가 구 전체일 때의 값의 몇 분의 몇이 될까요?'), 0, 180, 1));
+            }
+          }
+          return list; });
+        }
+        return from(pick, draw, '329/4', () => { const list = [];
+        for(const E0 of [60, 90, 120, 180, 150, 45, 30, 240]) for(const m of [2, 3, 4, 5, 6, 8]){
+          const a = round(E0 / m, 3);
+          if(!clean(a, 2) || a < 5) continue;
+          list.push(auto(whole(`지구본 항해사가 마지막으로 만약을 실험해요. 지구본 위의 삼각형의 구면 초과가 ${E0}°${jd('예요/예요')}. 만약 같은 구 위에서 넓이가 처음의 ${m}분의 1인 삼각형을 새로 그린다면 그 삼각형의 구면 초과는 몇 도인가요?`.replace('예요/예요', '예요'),
+            a, `구면 초과는 넓이에 정비례해서 넓이가 ${m}분의 1이 되면 초과도 ${m}분의 1이 돼요. 그래서 ${E0} ÷ ${m} = ${num(a)}°${jd('이에요/예요')}. 더 해 볼 질문: 넓이를 ${m}배로 늘리면 초과는 얼마가 될까요?`,
+            '넓이가 줄어들면 구면 초과도 줄어들까요, 늘어날까요? 얼마나 줄어들 것 같나요?')));
+        }
+        return list; });
+      }
+    }),
+      };
+    })(),
     68: {
       name: '도시 높이 탐사대', sec: 240, rounds: 5,
       card: '건물 높이 = 관측점 높이 + 수평거리 × tan θ (땅에서 재면 관측점 높이 0 m)',
