@@ -1897,10 +1897,11 @@ header.top{background:linear-gradient(90deg,#0B1A33 0%,rgba(11,26,51,.94) 34%,rg
 
 <nav class="tabs"><div class="wrap">
   <button class="on" data-p="p1">① 수학 실험실 <span id="tabLab"></span><span id="tabCat" hidden></span></button>
-  <button data-p="p4">② 수업·평가 설계</button>
+  <button data-p="p5">② 수학 놀이터</button>
+  <button data-p="p4">③ 수업·평가 설계</button>
   <span class="tabmore" role="button" tabindex="0" aria-expanded="false" onclick="tabMore(this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();tabMore(this)}">⋯ 더 보기</span>
-  <button data-p="p2" class="tabhid" hidden>③ 바이브 코딩 실습</button>
-  <button data-p="p3" class="tabhid" hidden>④ 3시간 운영 흐름</button>
+  <button data-p="p2" class="tabhid" hidden>④ 바이브 코딩 실습</button>
+  <button data-p="p3" class="tabhid" hidden>⑤ 3시간 운영 흐름</button>
 </div></nav>
 <style>
 nav.tabs .tabmore{align-self:stretch;display:flex;align-items:center;padding:0 14px;font-size:13.5px;font-weight:600;color:var(--ink3);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;user-select:none}
@@ -1940,6 +1941,28 @@ function tabMore(t){
   <div id="catbody"></div>
   </details>
 </div></section>
+
+<!-- ================= PANE 5 수학 놀이터 ================= -->
+<section class="pane" id="p5"><div class="wrap">
+  <div class="pghero"><div><h2 class="sec">수학 놀이터</h2>
+  <p class="sub">실험실에서 찾은 원리를 손으로 써 보는 게임 열한 가지입니다. 실험실을 마친 뒤에 하면 이기는 방법이 보입니다. 별과 적은 글은 지금 쓰는 기기에만 남습니다.</p></div>
+  <a class="pgo" href="play/" target="mathplay">놀이터 전체 열기</a></div>
+  <div id="pgbar" role="group" aria-label="학년 고르기"></div>
+  <div id="pglist"></div>
+</div></section>
+<style>
+.pghero{display:flex;gap:20px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}.pghero>div{flex:1 1 420px}.pghero .sub{margin-bottom:0}
+a.pgo{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:10px;background:#1E40AF;color:#fff;font-weight:700;text-decoration:none;white-space:nowrap}a.pgo:hover{background:#1B378F}
+a.pgo:focus-visible,a.pgl:focus-visible,#pgbar button:focus-visible{outline:3px solid #F59E0B;outline-offset:2px}
+#pgbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}#pgbar button{min-height:44px;padding:0 16px;border:1px solid #CBD5E1;border-radius:22px;background:#fff;font:inherit;font-weight:700;color:#334155;cursor:pointer}#pgbar button[aria-pressed=true]{background:#1E293B;border-color:#1E293B;color:#fff}
+#pglist{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}.pgcell{display:flex;flex-direction:column;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;background:#fff}.pgcell img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;display:block;background:#E2E8F0}
+.pgx{padding:14px 16px 16px;display:flex;flex-direction:column;gap:4px;flex:1}.pgx small{font-size:14px;font-weight:700;color:#475569}.pgx h3{margin:0;font-size:20px;line-height:1.35}.pgx p{margin:0 0 10px;line-height:1.55;color:#334155}.pgb{margin-top:auto;display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center}.pgl{display:inline-flex;align-items:center;min-height:44px;color:#1E40AF;font-weight:600;font-size:15px}
+.pgcard{display:flex;flex-direction:column;gap:14px;padding:16px;border-radius:14px;background:#1E293B;color:#fff}.pgk{font-weight:800;font-size:17px}.pgcard .pgi{display:grid;gap:8px}.pgi b{font-size:18px}.pgi p{margin:2px 0 10px;line-height:1.5;font-size:15px}.pgi img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;background:#475569}.pgcard p{color:#E2E8F0}.pgcard a.pgo{background:#FDE68A;color:#1E293B}.pgcard a.pgo:hover{background:#FCD34D}
+.pgcard:has(.pgi+.pgi) p{display:none}.pgcard:has(.pgi+.pgi) .pgi{gap:10px}.pgcard:has(.pgi+.pgi) .pgi>div{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.pgend{margin-top:22px;padding:18px;border-radius:14px;background:#EEF2FF;color:#1E293B}.pgend h4{margin:0 0 4px;font-size:20px}.pgend>p{margin:0 0 14px}.pgr{display:grid;gap:16px}.pgend .pgi{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:16px;align-items:center}
+@media(max-width:600px){.pgend .pgi{grid-template-columns:minmax(0,1fr)}.pgend a.pgo{width:100%}.pghero .pgo{width:100%}nav.tabs button{padding-left:11px;padding-right:11px}}
+@media print{.pgend,.pgcard{display:none}}
+</style>
 
 <!-- ================= PANE 2 ================= -->
 <section class="pane" id="p2"><div class="wrap">
@@ -2472,6 +2495,36 @@ function texSteps(list){
     + list.map((x,i)=>texBlock(x.t, x.s, i+1)).join('')
     + '</div>';
 }
+
+/* ══ 수학 놀이터 잇기 (12-25) — 메뉴 꼭지 · 목록 묶음 끝 카드 · 「정리」 끝 단추. 놀이는 play/ 폴더에 따로 있다 ══ */
+const PLAYS = [
+ {s:'중1', u:'약수와 배수', n:[1,2,22,23,32], g:[['land','약수 땅따먹기','앞 수의 약수나 배수를 번갈아 고릅니다. 고를 수가 없으면 집니다.'],['beat','등대 박자','두 등대가 함께 켜지는 박에 맞춰 두드립니다.']]},
+ {s:'중1', u:'일차방정식', n:[4,5,6,25,26,31], g:[['scale','저울 비우기','양쪽에서 똑같이 덜어 상자의 무게를 알아냅니다.']]},
+ {s:'중1', u:'작도', n:[9,10,27,28], g:[['map','보물섬 컴퍼스','원과 직선을 그려 보물이 묻힌 점을 찾습니다.']]},
+ {s:'중2', u:'유한소수와 순환소수', n:[33,34,35], g:[['till','끝없는 영수증','소수가 끝날지 끝없을지 짐작하고 카드를 밉니다.']]},
+ {s:'중2', u:'일차함수', n:[39,40,41], g:[['star','별 잇기','직선의 식을 정해 별을 모두 지나게 쏩니다.','w=0']]},
+ {s:'중2', u:'확률', n:[50,51,52,54,55,56,57], g:[['rain','구슬 비 예보','몇 번 나올지 먼저 예보하고 구슬이 쌓이는 것을 봅니다.']]},
+ {s:'중3', u:'이차함수', n:[65,66], g:[['star','별 잇기','포물선의 식을 정해 별을 모두 지나게 쏩니다.','w=1']]},
+ {s:'공통수학2', u:'도형의 이동과 대칭', n:[99,100,101,102,103,104,105,106,107,108,119,120], g:[['cue','거울 치기','공을 당겼다 놓아 벽에 튕겨 별을 맞힙니다.']]},
+ {s:'공통수학2', u:'합성함수와 역함수', n:[114,115,116,117,118,463], g:[['gear','기계 잇기','기계의 차례를 맞춰 원하는 수가 나오게 합니다.']]},
+ {s:'대수', u:'삼각함수', n:[128,129,130,131,132,133,144,148,149,150,151,152,155], g:[['star','별 잇기','사인 곡선의 식을 정해 별을 모두 지나게 쏩니다.','w=2']]},
+ {s:'미적분Ⅰ', u:'미분', n:[156,157,158,159,160,161,162,163,164,165,166,171], g:[['fog','안개 산 내려가기','발밑의 기울기만 보고 가장 낮은 곳을 찾습니다.','l=0']]},
+ {s:'미적분Ⅰ', u:'적분', n:[167,168,169,170,172], g:[['stop','정지선에 딱 멈춰라','속도 그래프를 그리면 차가 그대로 달립니다.']]},
+ {s:'인공지능 수학', u:'경사하강법', n:[226,238,239,240,241,252], g:[['fog','안개 산 내려가기','보폭과 출발 자리를 정해 로봇이 스스로 내려가게 합니다.','l=3']]}
+];
+const playEnd = no => PLAYS.find(P => P.n[P.n.length-1] === no);
+const playURL = (g, lab) => { const q = [g[3], lab ? 'lab=' + lab : ''].filter(Boolean).join('&'); return 'play/' + (q ? '?' + q : '') + '#' + g[0]; };
+/* 놀이는 이름 붙인 새 창(target)으로 연다 — 하던 실험실은 그대로 남는다. 이 페이지의 open 은 실험실 열기라 window.open 을 쓰지 않는다 */
+const playA = (g, lab) => '<a class="pgo" href="' + playURL(g, lab) + '" target="mathplay" aria-label="' + g[1] + ' 게임하기">게임하기</a>';
+const playIm = g => '<img src="play/th/' + g[0] + (g[0]==='star' ? g[3].slice(-1) : '') + '.webp" alt="" loading="lazy" width="480" height="270">';
+function PLAYCARD(no){ const P = playEnd(no); if(!P) return null; const d = document.createElement('div'); d.className = 'pgcard';
+  d.innerHTML = '<div class="pgk">' + P.u + ' 묶음의 게임</div>' + P.g.map(g => '<div class="pgi">' + playIm(g) + '<div><b>' + g[1] + '</b><p>' + g[2] + '</p>' + playA(g, 0) + '</div></div>').join(''); return d; }
+function PLAYEND(h, no){ if(h.querySelector('.pgend')) return; const P = playEnd(no); if(!P) return; const d = document.createElement('div'); d.className = 'pgend';
+  d.innerHTML = '<h4>이 원리로 게임하기</h4><p>' + P.u + ' 묶음을 여기까지 마쳤습니다. 게임은 하고 싶은 사람만 하면 됩니다.</p><div class="pgr">' + P.g.map(g => '<div class="pgi">' + playIm(g) + '<div><b>' + g[1] + '</b><p>' + g[2] + '</p>' + playA(g, no) + '</div></div>').join('') + '</div>'; h.appendChild(d); }
+(function(){ const box = document.getElementById('pglist'), bar = document.getElementById('pgbar'); if(!box) return; const S = ['중1','중2','중3','고등학교'], of = P => S.includes(P.s) ? P.s : '고등학교'; let on = '';
+  const draw = () => { bar.innerHTML = ['', ...S].map(k => '<button type="button" data-s="' + k + '" aria-pressed="' + (k===on) + '">' + (k || '모두') + '</button>').join('');
+    box.innerHTML = PLAYS.filter(P => !on || of(P) === on).flatMap(P => P.g.map(g => '<article class="pgcell">' + playIm(g) + '<div class="pgx"><small>' + P.s + ' · ' + P.u + '</small><h3>' + g[1] + '</h3><p>' + g[2] + '</p><div class="pgb">' + playA(g, 0) + '<a class="pgl" href="#lab' + P.n[0] + '">배우는 실험실 LAB ' + String(P.n[0]).padStart(2,'0') + '</a></div></div></article>')).join(''); };
+  bar.onclick = e => { const b = e.target.closest('button'); if(b){ on = b.dataset.s; draw(); bar.querySelector('[data-s="' + on + '"]').focus(); } }; draw(); })();
 
 /* ============ 탭 ============ */
 document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{
@@ -124020,7 +124073,7 @@ catDraw();
   }
   function grid(list, showSubj){
     const g = document.createElement('div'); g.className = 'grid';
-    list.forEach(x=>g.appendChild(card(x.L, x.i, showSubj))); return g;
+    list.forEach(x=>{ g.appendChild(card(x.L, x.i, showSubj)); if(!showSubj){ const p = PLAYCARD(labNum(x.i)); if(p) g.appendChild(p); } }); return g;
   }
   let curG = 0, allMode = false;
   function drawBar(searching){
